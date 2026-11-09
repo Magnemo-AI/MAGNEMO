@@ -19,12 +19,15 @@ def is_held(n) -> bool:
 
 
 def waiting(vault, scope: str | None = None) -> list:
-    """The notes a person is asked about, in the order they were written."""
+    """The notes a person is asked about, in the order they were written. A Charter is not one of the pile (P-107): it
+    has its own line and its own keep, in the person's voice."""
+    from .cabinet import _charter_tag, is_charter
+    ctag = _charter_tag(vault)
     out = []
     for n in vault.staged():
         tags = {t.strip() for t in (n.tags or "").split(",")}
         if n.status in ("staged", "held") and n.author != "sentinel" and "handoff" not in tags \
-                and (scope is None or n.partition == scope):
+                and not is_charter(vault, n, ctag) and (scope is None or n.partition == scope):
             out.append(n)
     return sorted(out, key=lambda n: (n.written or "", n.id))
 

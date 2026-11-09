@@ -181,18 +181,42 @@ class Vault:
 
     # -------- lifecycle --------
     def init(self) -> None:
+        # P-108 §1.5 · THE MOUNT IS ADDITIVE: a folder that already holds the person's files when it first becomes a
+        # vault (an Obsidian vault, a project) gets only MAGNEMO's own folders; the README goes in _index/, each
+        # store's folder is made at its first keep, and the config says so (stores_on_first_keep). A new, empty folder
+        # gets the whole shape, as before; a re-init keeps whichever the vault began with.
+        existed = os.path.isdir(os.path.join(self.root, "_staging"))
+        ours = set(SYSTEM_DIRS) | {".DS_Store"} | set(self.partitions)   # a vault being repaired or restored is ours
+        try:
+            theirs = [x for x in os.listdir(self.root) if x not in ours and not self._our_readme(x)]
+        except FileNotFoundError:
+            theirs = []
         for d in SYSTEM_DIRS:
             os.makedirs(os.path.join(self.root, d), exist_ok=True)
-        from .config import ensure_config
+        from .config import ensure_config, load_config, set_key
         ensure_config(self.root)
+        lazy = load_config(self.root).get("stores_on_first_keep") is True
+        if not existed and theirs and not lazy:
+            set_key(self.root, "stores_on_first_keep", True)
+            lazy = True
         self._shape = None
-        for p in self.partitions:
-            for s in self.stores[p]:
-                os.makedirs(os.path.join(self.root, p, s), exist_ok=True)
-        readme = os.path.join(self.root, "README.md")
+        if not lazy:
+            for p in self.partitions:
+                for s in self.stores[p]:
+                    os.makedirs(os.path.join(self.root, p, s), exist_ok=True)
+        readme = os.path.join(self.root, "_index" if lazy else "", "README.md")
         if not os.path.exists(readme):
             with open(readme, "w") as f:
                 f.write(VAULT_README)
+
+    def _our_readme(self, name: str) -> bool:
+        if name != "README.md":
+            return False
+        try:
+            with open(os.path.join(self.root, name)) as f:
+                return f.read() == VAULT_README
+        except OSError:
+            return False
 
     def exists(self) -> bool:
         return os.path.isdir(os.path.join(self.root, "_staging"))
@@ -313,6 +337,7 @@ class Vault:
     def _place_canonical(self, note: Note) -> str:
         from . import guard
         d = self._canonical_dir(note.partition, note.store)
+        os.makedirs(d, exist_ok=True)                    # a store's folder is made at its first keep (P-108 §1.5)
         path = self._safe(os.path.join(d, f"{note.id}.md"))
         with guard.writable(self.root, path), open(path, "w") as f:
             f.write(note.to_markdown())

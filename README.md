@@ -85,7 +85,7 @@ Their pages: Mem0 [overview](https://docs.mem0.ai/open-source/overview), [platfo
 Every release: [CHANGELOG.md](CHANGELOG.md).
 
 **For builders.** MAGNEMO is an MCP server with four verbs — `retrieve`, `stage`,
-`bootpack`, `handoff` — plus `keep`, `drop`, `pending`, and a CLI for your side: review, promote, reject.
+`bootpack`, `handoff` — plus `keep`, `drop`, `pending`, and `save` and `rewind`, and a CLI for your side: review, promote, reject.
 It runs on your machine, in plain markdown files you own. The package imports no network
 module (`magnemo doctor` scans for one on every run); the only traffic is `git push` to a
 backup destination, if you add one. Every promotion is recorded with who wrote the entry,
@@ -117,7 +117,7 @@ Only have the desktop app? `claude` may not be a command in your shell. On a Mac
 `~/Library/Application Support/Claude/claude-code/<version>/claude.app/Contents/MacOS/claude`; run that in place of `claude`.
 
 **Claude Desktop** — untested end to end here. The server this block starts was run the way Claude Desktop starts it
-(Oct 28, 2026, the 0.6.11 server). Claude Desktop → Settings → Developer → Edit Config, then
+(Nov 8, 2026, the 0.6.13 server). Claude Desktop → Settings → Developer → Edit Config, then
 `claude_desktop_config.json`. Claude Desktop does not read your shell's PATH, so both paths are absolute: `which uvx`
 prints the first.
 ```json

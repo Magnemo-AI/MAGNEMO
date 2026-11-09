@@ -17,21 +17,40 @@ magnemo gates [--as-of ISO] [--json]
 | `open` | any actor may pass, inside the walls that govern the class — the scope wall for `read`, the partition wall and review queue for `stage`. |
 | `delegated` | a keyholder has granted non-keyholder actors a level in the gate's class. The map names them, their level, the grant id, and its scope. |
 
-## The default map
+## The default map — one gate (P-108)
+
+MAGNEMO governs one thing: what becomes Memory. The default config ships one
+gate, `canon`; the boot pack of a vault with only that gate opens on "MAGNEMO
+governs one thing: what becomes Memory. Your work, your code, your design, your
+judgment are yours — never ask permission for them…" and shows no Gate Map and
+no autonomy ladder. A company's vault that wants MAGNEMO to govern more (the
+boardroom's does) adds the gates below to its own file
+(`magnemo.config.add_company_gates`, or by hand); the boot pack then shows the
+whole map and each agent's own levels. A file an older init wrote (the six gates,
+"The Founder" on them) reads as the one gate unless the vault's own Charter
+speaks of a founder.
+
+## A company's map
 
 | gate | class | configured | keyholder | note |
 |---|---|---|---|---|
 | `retrieve` | read | open | scope wall (`MAGNEMO_SCOPE`) | canon only; staged notes invisible until promoted |
 | `staging` | stage | open | partition wall + review queue | the only write door; provenance mandatory; keyholders review after |
-| `main` | merge-code | **computed** | The Founder | self-merge only at effective L2+ under an active grant; one log line per merge |
-| `gate-code` | merge-code | locked | The Founder | *the gates do not merge changes to the gates* — `trust.py`, `grants.py`, `gates.py`, `governance.py`, `mcp.py`, `server.py`, `vault/_config/` |
-| `canon` | promote-canon | locked | The Founder | promotion is never a tool · keyholder-only forever |
-| `publish` | publish | locked | The Founder | PyPI, npm, tags, releases, repo settings and renames · keyholder-only forever |
+| `main` | merge-code | **computed** | you | self-merge only at effective L2+ under an active grant; one log line per merge |
+| `gate-code` | merge-code | locked | you | *the gates do not merge changes to the gates* — `trust.py`, `grants.py`, `gates.py`, `governance.py`, `mcp.py`, `server.py`, `vault/_config/` |
+| `canon` | promote-canon | locked | you | promote: the person — your `keep` carries their yes from the chat (ledgered unverified); `magnemo yes` at their terminal is the verified yes. · keyholder-only forever |
+| `publish` | publish | locked | you | PyPI, npm, tags, releases, repo settings and renames · keyholder-only forever |
 
 Definitions live in config (`trust.gates`, the founder's file: name, class,
 state, keyholder, note, paths). Two things config cannot do: open a keyholder-only
 gate (read back as `locked` whatever is written), or make a locked gate honour
 a grant — a grant on `merge-code` delegates `main`, never `gate-code`.
+
+The keyholder's word (P-108): the defaults say `you`. Once a Charter is kept, the
+boot pack names the person by the Charter's first line (`keyholder: you (the
+Charter: "…")`). A vault's own word shows as written; a file written before 0.6.13
+says "The Founder", which reads as `you` unless the vault's own Charter speaks of a
+founder.
 
 ## How state is derived
 
@@ -57,12 +76,12 @@ remains a pure function of vault bytes: same vault, same pack.
 ## GATES
 
 The Gate Map at ledger time 2026-08-20T10:16:26Z. …
-- **main** (merge-code): DELEGATED · keyholder The Founder
+- **main** (merge-code): DELEGATED · keyholder: you
   - delegated to `claude-worker` at L2 under grant `G0001` — own PRs to main · assigned missions only (a standing order, recorded as a grant so the permission has a receipt)
   - self-merge only at effective L2+ under an active grant; one log line per merge
-- **gate-code** (merge-code): LOCKED · keyholder The Founder
+- **gate-code** (merge-code): LOCKED · keyholder: you
   - the gates do not merge changes to the gates
-- **canon** (promote-canon): LOCKED · keyholder The Founder · keyholder-only forever
+- **canon** (promote-canon): LOCKED · keyholder: you · keyholder-only forever
 ```
 
 A session reading this knows, before it reads a single memory: which doors are

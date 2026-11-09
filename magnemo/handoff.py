@@ -86,6 +86,12 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
         f.write(json.dumps(entry) + "\n")
     from . import chest
     chest.notify(vault, "handoff")   # THE CHEST (#129): the boundary is a copy event
+    try:
+        from . import cabinet
+        cabinet.auto_daily(vault)                    # P-107 · THE FOLD: a day passed since the last one, folded with no hand
+    except Exception as ex:                          # a fold never costs a handoff
+        import sys
+        sys.stderr.write(f"[magnemo] the daily fold was not written: {ex}\n")
     return entry
 
 

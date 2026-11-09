@@ -35,6 +35,8 @@ class Server:
         self.vault = Vault(root)
         if not self.vault.exists():
             self.vault.init()
+            from . import cabinet
+            cabinet.stage_starter_charter(self.vault)    # P-107: a vault the server makes gets the starter Charter too
         self.gov = Governance(self.vault)
         self.index = Index(self.vault)
         self.agent = env("AGENT", "agent")

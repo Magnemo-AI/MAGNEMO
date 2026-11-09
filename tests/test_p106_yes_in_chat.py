@@ -73,7 +73,7 @@ class TestD1KeepInTheChat(Base):
         self.assertIn("Not kept.", text); self.assertEqual(self.v.read(a).status, "rejected")
         text, err = call(self.s, "approve", note=b)                                  # approve is keep's other name
         self.assertIn("Kept.", text); self.assertEqual(self.v.read(b).status, "canonical")
-        self.assertEqual([t["name"] for t in self.s.tools_spec()], ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending"])
+        self.assertEqual([t["name"] for t in self.s.tools_spec()], ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind"])
 
     def test_the_cap_refuses_the_next_one_with_its_line(self):
         self.set_config(chat_keeps_per_day=2)

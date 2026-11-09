@@ -43,14 +43,14 @@ Run:  MAGNEMO_VAULT=./vault python -m magnemo.mcp
 from __future__ import annotations
 import os, sys, json, re
 from .transport import Server
-from .config import env
+from .config import env, STRICT_LINE, STRICT_UNSCOPED
 from .vault import PARTITIONS, STORES
 from .bootpack import CLASSES
 from .handoff import TRIGGERS
 from . import bootpack, handoff, foresight, kairos, desk
 from .desk import local_day
 
-TOOL_NAMES = ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending")   # P-106 v3 + addendum A: the yes carried from the chat; what waits
+TOOL_NAMES = ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind")   # P-109: the save point   # P-106 v3 + addendum A: the yes carried from the chat; what waits
 TOOL_ALIASES = {"approve": "keep", "reject": "drop"}                          # the other words for the same two tools
 CHAT_KEEPS_PER_DAY = 50                                                       # P-106 v3: a chat-carried yes has a daily cap
 
@@ -82,7 +82,9 @@ def tools_spec(vault=None) -> list:
             "annotations": {"title": "Look something up in memory", "readOnlyHint": True,
                             "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
             "description": (
-                "Retrieve canonical (keyholder-approved) memory relevant to a query. Returns a "
+                "Retrieve Memory (the notes the person kept) relevant to a query. With asof and since (a date or a save's "
+                "name) it reads the record as it stood then: \"what did we do on Sept 8\" is since 2026-09-08, asof "
+                "2026-09-08; \"what did we decide before the migration\" is asof the save's name. Returns a "
                 "scored, BUDGETED payload: mn:// pointers plus snippet renditions, never raw "
                 "dumps. Scope is partition-walled; payload size is logged to the Foresight "
                 "counters. Cite the returned rid when the action resolves."),
@@ -94,7 +96,9 @@ def tools_spec(vault=None) -> list:
                            "default": DEFAULT_BUDGET,
                            "description": "max payload bytes; results are truncated/downgraded to fit and the truncation is logged"},
                 "k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
-            }, "required": ["query"]},
+                "asof": {"type": "string", "description": "a date (YYYY-MM-DD) or a save's name: read Memory as it stood then"},
+                "since": {"type": "string", "description": "a date or a save's name: only what was written or kept from then on"},
+            }},
         },
         {
             "name": "stage",
@@ -107,7 +111,8 @@ def tools_spec(vault=None) -> list:
                 "this computer. "
                 "Stage a memory candidate for the person's review. This is the only write verb: "
                 "the note lands in _staging/ with mandatory provenance and never touches "
-                "canon. It never waits and asks nothing: keep working. Returns the staged id, its "
+                "canon. It never waits and asks nothing: keep working. Call it in the same reply as the step's last "
+                "edit, alongside it, never as a turn of its own. Returns the staged id, its "
                 "salience, a duplicate flag, and one line to say: 'Staged. Say keep when you want "
                 "it kept.' Ask about what you staged only at a pause (see pending), never mid-work. "
                 "Malformed or paperless (no provenance) notes are refused."),
@@ -129,7 +134,7 @@ def tools_spec(vault=None) -> list:
                 }, "required": ["title", "body", "partition", "store"]},
                 "provenance": {"type": "object", "properties": {
                     "source": {"type": "string",
-                               "description": "run id / gate id / audit id — where this knowledge came from"},
+                               "description": "run id / audit id / file — where this knowledge came from"},
                     "author": {"type": "string",
                                "description": "defaults to this server's MAGNEMO_AGENT identity"},
                 }, "required": ["source"]},
@@ -141,10 +146,9 @@ def tools_spec(vault=None) -> list:
             "annotations": {"title": "Read what this agent wakes up knowing", "readOnlyHint": True,
                             "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
             "description": (
-                "The boot pack: Charter first (verbatim, never fabricated), then the Gate "
-                "Map, YOUR AUTONOMY (this agent's own trust levels), canon digest, open "
-                "threads, salience-ranked review queue, last handoff, ledger tail. Read it "
-                "FIRST on every wake. Deterministic: same vault state, same bytes."),
+                "The boot pack: the Charter first (verbatim, never fabricated), then what is "
+                "kept, open threads, the staged notes waiting, the last handoff and the ledger "
+                "tail. Read it FIRST on every wake. Deterministic: same vault state, same bytes."),
             "inputSchema": {"type": "object", "properties": {
                 "scope": {"type": "string", "enum": list(P),
                           "description": "partition to orient on (must be inside MAGNEMO_SCOPE)"},
@@ -216,6 +220,37 @@ def tools_spec(vault=None) -> list:
                 "note": {"type": "string", "description": "optional: a staged note's id, or its last 8 characters, to read its body"},
             }},
         },
+        {
+            "name": "save",
+            "title": "Save a point in the record the person named",
+            "annotations": {"title": "Save a point in the record the person named", "readOnlyHint": False,
+                            "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+            "description": (
+                "Call save only when the person has asked for a save point in their own words in this conversation "
+                "(\"save point: before the migration\"); never save on your own judgment. A save names a place in the "
+                "record and changes nothing else; the record says the person asked in the chat (unverified). Later, "
+                "the person can rewind to it, and retrieve can read the record as it stood then (asof: the save's name)."),
+            "inputSchema": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "the save's name, in the person's words"},
+            }, "required": ["name"]},
+        },
+        {
+            "name": "rewind",
+            "title": "Rewind the record to a save, on the person's yes",
+            "annotations": {"title": "Rewind the record to a save, on the person's yes", "readOnlyHint": False,
+                            "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+            "description": (
+                "Call rewind only when the person has asked, in their own words, to go back to a save. The first call "
+                "returns one question to say to them, word for word; call again with confirm true only after they say yes "
+                "to it. Then every note kept after the save moves to the archive (nothing is deleted; every byte is "
+                "kept), the record reads as it did at the save, and notes staged since stay staged. undo true reverses "
+                "the last rewind the same way, with the same one question first."),
+            "inputSchema": {"type": "object", "properties": {
+                "save": {"type": "string", "description": "the save's name (not needed with undo)"},
+                "confirm": {"type": "boolean", "description": "true only after the person said yes to the question"},
+                "undo": {"type": "boolean", "description": "reverse the last rewind"},
+            }},
+        },
     ]
 
 
@@ -226,9 +261,13 @@ class MemoryServer(Server):
 
     def __init__(self):
         super().__init__()
-        rs = env("SCOPE", ",".join(self.vault.partitions))
-        self.read_scope = self.vault.resolve_scope(rs.split(","))
-        if not self.read_scope:
+        from .config import is_strict
+        self.strict = is_strict(self.vault.root)
+        declared = env("SCOPE", None)
+        self.unscoped = self.strict and not (declared or "").strip()      # deny by default, not allow
+        rs = declared if declared is not None else ",".join(self.vault.partitions)
+        self.read_scope = () if self.unscoped else self.vault.resolve_scope(rs.split(","))
+        if not self.read_scope and not self.unscoped:
             sys.stderr.write(f"MAGNEMO_SCOPE={rs!r} names no valid partition or scope — "
                              f"valid: {', '.join(self.vault.partitions)}"
                              f"{' · aliases: ' + ', '.join(self.vault.scopes()) if self.vault.scopes() else ''}"
@@ -240,7 +279,8 @@ class MemoryServer(Server):
             _qs = f" waiting={_w} held={_h}"
         except Exception:
             _qs = ""
-        sys.stderr.write(f"[magnemo.mcp] agent={self.agent} read_scope={','.join(self.read_scope)} "
+        sys.stderr.write(f"[magnemo.mcp] agent={self.agent} read_scope={','.join(self.read_scope) or '(none: strict)'} "
+                         f"{'strict ' if self.strict else ''}"
                          f"write_partitions={','.join(self.write_partitions)} tools={','.join(TOOL_NAMES)}{_qs}\n")
 
     def tools_spec(self) -> list:
@@ -263,8 +303,12 @@ class MemoryServer(Server):
     # ---------------- retrieve ----------------
     def t_retrieve(self, a):
         query = (a.get("query") or "").strip()
+        if (a.get("asof") or a.get("since")) and not self.unscoped:
+            return self.retrieve_then(query, str(a.get("asof") or ""), str(a.get("since") or ""), a)
         if not query:
-            raise ValueError("retrieve requires a non-empty query")
+            raise ValueError("retrieve requires a non-empty query (or asof / since: a date or a save's name)")
+        if self.unscoped:
+            return json.dumps({"query": query, "scope": [], "served": 0, "results": [], "note": STRICT_UNSCOPED}, indent=1)
         parts = self._gate_scope(a.get("scope"), "retrieve")
         k = max(1, min(int(a.get("k", 5)), 20))
         asked = int(a.get("budget", DEFAULT_BUDGET))
@@ -296,6 +340,75 @@ class MemoryServer(Server):
             payload["note"] = ("No canonical memory matches in scope. Staged notes are "
                                "excluded until a keyholder promotes them.")
         return json.dumps(payload, indent=1)
+
+    def retrieve_then(self, query: str, asof: str, since: str, a: dict) -> str:
+        """P-109 · RECALL BY DATE: the record as it stood at asof, from since on; read-only, the scope wall holds."""
+        from . import cabinet
+        try:
+            rows = cabinet.record_at(self.vault, asof, since, query)
+        except ValueError as e:
+            raise ValueError(str(e) + " (or a save's name: %s)" % (", ".join(m.get("subject") for m in cabinet.saves(self.vault)) or "none yet"))
+        parts = self._gate_scope(a.get("scope"), "retrieve")
+        rows = [r for r in rows if r[0].partition in parts]
+        k = max(1, min(int(a.get("k", 10)), 40))
+        budget = max(200, min(int(a.get("budget", DEFAULT_BUDGET)), MAX_BUDGET))
+        out, size = [], 0
+        for n, ts, body in rows[:k]:
+            item = {"id": n.id, "title": n.title, "where": "%s/%s" % (n.partition, n.store), "written": desk.local(n.written),
+                    "kept": desk.local(ts), "body": body[:SNIPPET_CHARS]}
+            size += len(json.dumps(item))
+            if size > budget and out:
+                break
+            out.append(item)
+        payload = {"asof": asof or "now", "since": since or "", "query": query, "scope": list(parts), "served": len(out),
+                   "of": len(rows), "results": out,
+                   "note": "Memory as it stood then (the notes the person had kept), read from the ledger. Read-only."
+                           + ("" if out else " Nothing was kept in that window.")}
+        text = json.dumps(payload, indent=1)
+        foresight.log_cost(self.vault, "retrieval", len(text.encode("utf-8")),
+                           {"via": "mcp", "agent": self.agent, "asof": asof, "since": since, "served": len(out)})
+        return text
+
+    # ---------------- save · rewind (P-109 · THE SAVE POINT) ----------------
+    def t_save(self, a):
+        from . import cabinet
+        name = " ".join(str(a.get("name") or "").split())
+        m = cabinet.mark(self.vault, name, self._keyholder(), ran_by="mcp:" + self.agent, answered_by=self.chat_label())
+        return ("Saved: \u201c%s\u201d (%s). A place in the record; nothing else changed. To come back to it, the "
+                "person says rewind to \u201c%s\u201d." % (m["subject"], desk.local(m["ts"]), m["subject"]))
+
+    def t_rewind(self, a):
+        from . import cabinet
+        undo = bool(a.get("undo"))
+        name = " ".join(str(a.get("save") or "").split())
+        if self.strict:
+            return ("Not rewound. This vault takes a verified yes: `magnemo rewind %s` at the keyholder's terminal."
+                    % ("--undo" if undo else "\"%s\"" % (name or "<save>")))
+        if undo:
+            r = cabinet.last_rewind(self.vault)
+            if r is None:
+                return "No rewind to undo."
+            if not a.get("confirm"):
+                return ("Ask the person, word for word, then wait for their yes: \u201cUndo the rewind to \u201c%s\u201d? "
+                        "Everything it moved to the archive comes back, and what it brought back goes to the archive again; "
+                        "nothing is deleted.\u201d" % r.get("subject"))
+            out = cabinet.undo_rewind(self.vault, self._keyholder(), ran_by="mcp:" + self.agent, answered_by=self.chat_label())
+            return ("Undone: the rewind to \u201c%s\u201d. %d back in Memory, %d in the archive again. Your yes in the chat "
+                    "(unverified)." % (out["save"], len(out["back"]), len(out["archived"])))
+        save = cabinet.find_save(self.vault, name)
+        if save is None:
+            known = [m.get("subject") for m in cabinet.saves(self.vault)]
+            return "No save named \u201c%s\u201d. %s" % (name, ("Saves: " + ", ".join("\u201c%s\u201d" % k for k in known)) if known
+                                                     else "No save yet.")
+        if not a.get("confirm"):
+            return ("Ask the person, word for word, then wait for their yes: \u201cRewind to \u2018%s\u2019? Everything kept "
+                    "after it moves to the archive, nothing is deleted, and `magnemo rewind --undo` brings it back.\u201d"
+                    % save.get("subject"))
+        out = cabinet.rewind(self.vault, save.get("subject"), self._keyholder(), ran_by="mcp:" + self.agent,
+                             answered_by=self.chat_label())
+        return ("Rewound to \u201c%s\u201d: %d kept after it moved to the archive, %d back in Memory; notes staged since "
+                "stay staged. Your yes in the chat (unverified). `magnemo rewind --undo` brings it back."
+                % (out["save"], len(out["rewound"]), len(out["restored"])))
 
     # ---------------- stage ----------------
     def t_stage(self, a):
@@ -453,13 +566,35 @@ class MemoryServer(Server):
             return self.read_staged(ref)
         notes = self.waiting()
         free = [n for n in notes if not desk.is_held(n)]
+        shown = [n for n in notes if n.partition in self.read_scope] if self.strict else notes   # a body only inside scope
         rows = [{"id": n.id, "title": n.title, "author": n.author, "held": desk.is_held(n), "written": desk.local(n.written),
                  **({"contact": n.extra["contact"]} if n.extra.get("contact") else {}),
-                 "first_line": next((ln.strip() for ln in n.body.split("\n") if ln.strip()), "")[:160]} for n in notes]
+                 "first_line": next((ln.strip() for ln in n.body.split("\n") if ln.strip()), "")[:160]} for n in shown]
+        from . import cabinet
+        drafts = cabinet.charters_waiting(self.vault)
+        charter = drafts[-1] if drafts else None             # P-107 · THE STARTER CHARTER: its own line, its own keep
+        kept = cabinet.charter_kept(self.vault)
+        line = cabinet.NEW_CHARTER_LINE if kept else cabinet.CHARTER_LINE
+        if charter and free:
+            say = batch_line(len(free)) + " " + (cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_WITH)
+        elif charter:
+            say = cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_ASK
+        else:
+            say = batch_line(len(free)) if free else "Nothing waits for a keep."
         return json.dumps({
             "header": desk.count_line(notes),                # addendum C · ONE COUNT: the boot pack and keep all say the same
             "pending": len(free), "held": len(notes) - len(free), "notes": rows,
-            "say": batch_line(len(free)) if free else "Nothing waits for a keep.",
+            **({"since": cabinet.since_line(self.vault, waiting=desk.counts(notes)),
+                "saves": cabinet.saves_line(self.vault)} if cabinet.last_mark(self.vault) else {}),
+            **({"charter": {"id": charter.id, "title": charter.title, "line": line,
+                            "how": "Not counted in the notes above. Say the say line once, as written. When they say keep: "
+                                   "call keep with this id. When they give their own words: stage a note titled Charter, "
+                                   "tags \"charter\", supersedes this id, with what they said, then keep it."}} if charter else {}),
+            **({"strict": STRICT_LINE.format(id="<id>") + ". Do not call keep: tell the person which notes wait."}
+               if self.strict else {}),
+            **({"scope_wall": "%d of the waiting notes sit outside this agent's scope; they are counted, not shown."
+                              % (len(notes) - len(shown))} if len(shown) < len(notes) else {}),
+            "say": say,
             "note": ("Say the line once, at the end of your turn. keep all: call keep with \"all\". pick: ask which, and keep "
                      "those. later, or no answer: leave them; nothing blocks." if free else "")
                     + (" Held notes need a verified yes at the person's own terminal." if len(notes) > len(free) else ""),
@@ -501,6 +636,12 @@ class MemoryServer(Server):
         return text
 
     def t_keep(self, a):
+        if self.strict:                                   # P-108 §1.2: a scripted keep all is impossible, not capped
+            ref = str(a.get("note") or "").strip()
+            self.gov.ledger.record("judgment.refused", "refused", self.agent, ref[:200] or "(none)",
+                                   "strict vault: a keep carried from the chat is refused",
+                                   **{"class": "yes", "door": "chat", "answered_by": "refused:strict"})
+            return "Not kept. " + STRICT_LINE.format(id=ref[-8:] if ref and ref.lower() != "all" else "<id>") + "."
         if str(a.get("note") or "").strip().lower() == "all":
             return self.keep_all()
         n = self._staged_note(a.get("note"))
@@ -558,6 +699,8 @@ class MemoryServer(Server):
         free = [n for n in self.waiting() if not desk.is_held(n)]
         if not free:
             return {"asked": "not asked: nothing waits", "kept": 0}
+        if self.strict:                                   # a dialog's yes is not a terminal's: not asked
+            return {"asked": "not asked: " + STRICT_LINE.format(id="<id>"), "kept": 0}
         if (env("ASK", "") or "").strip().lower() in ("off", "0", "no", "false"):
             return {"asked": "not asked: MAGNEMO_ASK is off", "kept": 0}
         if not self.can_ask():
@@ -603,6 +746,11 @@ class MemoryServer(Server):
         if cls not in CLASSES:
             raise ValueError(f"unknown class: {cls!r} (worker|partner)")
         scope = a.get("scope")
+        if self.unscoped:                                 # strict and no declared scope: the Charter, nothing else
+            text = bootpack.generate(self.vault, cls, None, actor=self.agent, charter_only=True)
+            foresight.log_cost(self.vault, "bootpack", len(text.encode("utf-8")),
+                               {"via": "mcp", "class": cls, "scope": "charter-only", "agent": self.agent, "to": "mcp"})
+            return text
         parts = self._gate_scope(scope, "boot on")
         if scope is None and set(parts) != set(self.vault.partitions):
             if len(parts) == 1:

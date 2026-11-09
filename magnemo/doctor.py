@@ -55,9 +55,10 @@ def check_vault(results, path):
         _check(results, FAIL, "vault", f"no vault at {path}")
         return None
     _check(results, OK, "vault", str(v.root))
+    lazy = load_config(v.root).get("stores_on_first_keep") is True
     for part in v.partitions:
         d = os.path.join(v.root, part)
-        if not os.path.isdir(d):
+        if not os.path.isdir(d) and not lazy:            # P-108 §1.5: on the person's own folder, made at first keep
             _check(results, FAIL, f"partition {part}", f"missing: {d}")
     for special, must_write in (("_staging", True), ("_ledger", True),
                                 ("_config", False), ("_index", False)):
@@ -207,6 +208,7 @@ def run(vault_path: str, mounts: list[str]) -> list[dict]:
     v = check_vault(results, vault_path)
     if v is not None:
         check_ledgers(results, v)
+        check_record(results, v)
         check_drift(results, v)
         check_guard(results, v)
         check_chest(results, v)
@@ -219,6 +221,78 @@ def run(vault_path: str, mounts: list[str]) -> list[dict]:
                "You're using MEMOS_* settings — they still work; rename them to MAGNEMO_* before 0.7. "
                f"({', '.join(sorted(_LEGACY_SEEN))})")
     return results
+
+
+def _scratch_kind(d: str, depth: int = 3, own: str = "") -> str:
+    """What makes an untracked folder scratch: a venv, a wheel, or a drill (a folder with its own MAGNEMO vault or a
+    MAGNEMO .mcp.json). "" when it is none of these. Walks at most `depth` levels and never into a venv. `own` is the
+    vault being checked: it and its project's own mount are the person's, never scratch."""
+    base = d.rstrip(os.sep).count(os.sep)
+    project = os.path.dirname(own) if own else ""
+    for here, dirs, files in os.walk(d):
+        if own:
+            dirs[:] = [x for x in dirs if os.path.realpath(os.path.join(here, x)) != own]
+        if "pyvenv.cfg" in files:
+            return "a venv"
+        if any(f.endswith(".whl") for f in files):
+            return "a wheel"
+        if "_ledger" in dirs or ("_config" in dirs and os.path.isfile(os.path.join(here, "_config", "magnemo.json"))):
+            return "a drill folder (a MAGNEMO vault of its own)"
+        if ".mcp.json" in files and os.path.realpath(here) != project:
+            try:
+                with open(os.path.join(here, ".mcp.json"), encoding="utf-8") as f:
+                    if "magnemo" in json.dumps(json.load(f).get("mcpServers", {})).lower():
+                        return "a drill folder (a MAGNEMO .mcp.json of its own)"
+            except (OSError, ValueError, AttributeError):
+                pass
+        if here.count(os.sep) - base >= depth:
+            dirs[:] = []
+    return ""
+
+
+def check_record(results, v):
+    """P-108 §1.3 · THE RECORD IS NOT A SCRATCHPAD (Oct 29 a test run wrote the person's vaults file; Nov 1 a drill ran
+    inside the repo and read the boardroom). A vault's repo holds no drill folders, venvs or wheels it does not ignore;
+    and an instruction file above the vault's project folder is named, since an agent here reads it too. Read-only."""
+    import subprocess
+    root = os.path.realpath(v.root)
+    project = os.path.dirname(root)
+    above, a = [], os.path.dirname(project)
+    while True:
+        if os.path.isfile(os.path.join(a, "CLAUDE.md")):
+            above.append(a)
+        up = os.path.dirname(a)
+        if up == a:
+            break
+        a = up
+    if above:
+        _check(results, WARN, "instructions above",
+               "another CLAUDE.md above this project (%s): an agent working here reads it too" %
+               ", ".join(_shown(x) for x in above))
+    try:
+        top = subprocess.run(["git", "-C", project, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if top.returncode != 0 or not top.stdout.strip():
+        return
+    top = top.stdout.strip()
+    try:
+        r = subprocess.run(["git", "-C", top, "ls-files", "--others", "--exclude-standard", "--directory", "-z"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return
+    bad = []
+    for rel in [x for x in r.stdout.split("\0") if x]:
+        p = os.path.join(top, rel)
+        kind = "a wheel" if rel.endswith(".whl") else (_scratch_kind(p, own=root) if os.path.isdir(p) else "")
+        if kind:
+            bad.append("%s (%s)" % (rel.rstrip("/"), kind))
+    if bad:
+        _check(results, FAIL, "record", "inside the repo %s, not ignored: %s. Move it out of the repo, or ignore it."
+               % (_shown(top), "; ".join(bad[:5]) + (" and %d more" % (len(bad) - 5) if len(bad) > 5 else "")))
+    else:
+        _check(results, OK, "record", "no drill folders, venvs or wheels inside %s" % _shown(top))
 
 
 def check_drift(results, v):

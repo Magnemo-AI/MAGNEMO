@@ -6,12 +6,13 @@ B3: the four cascades fire deterministically, with zero model calls.
 """
 import os, sys, json, shutil, tempfile, unittest, subprocess
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from magnemo.config import add_company_gates
 from magnemo.vault import Vault
 from magnemo.governance import Governance
 from magnemo import mcp, foresight, handoff
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOUR = ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending"]   # P-106 v3: the four verbs, and keep and drop to carry the person's yes or no
+FOUR = ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind"]   # P-106 v3: the four verbs, and keep and drop to carry the person's yes or no
 
 
 def make_server(vault_dir, **env):
@@ -369,7 +370,7 @@ class TestCascades(unittest.TestCase):
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.v = Vault(self.dir); self.v.init()
+        self.v = Vault(self.dir); self.v.init(); add_company_gates(self.dir)  # a company's vault: the whole map (P-108 §2)
         self.s = make_server(self.dir, MAGNEMO_AGENT="cascade-agent")
 
     def tearDown(self):

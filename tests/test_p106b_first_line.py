@@ -96,7 +96,8 @@ class TestTheFirstLine(Project):
     def test_the_bootpack_says_it_under_its_title(self):
         lines = bootpack.generate(Vault(self.vault)).split("\n")
         self.assertTrue(lines[0].startswith("# BOOT PACK"))
-        self.assertEqual(lines[2], firstline.BOOT_LINE)
+        self.assertEqual(lines[2], bootpack.GOVERNS)          # P-108 §2: a stranger's vault opens on what MAGNEMO governs
+        self.assertEqual(lines[4], firstline.BOOT_LINE)
 
 
 class TestThePath(Project):

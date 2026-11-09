@@ -218,7 +218,7 @@ class TestTheModelCannotAnswer(Case):
     """The model reaches the server through tools/call and nowhere else."""
     def test_there_is_still_no_tool_that_promotes_on_its_own_and_no_argument_that_approves(self):
         c = self.client(caps={})
-        self.assertEqual([t["name"] for t in c.call("tools/list")["result"]["tools"]], ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending"])
+        self.assertEqual([t["name"] for t in c.call("tools/list")["result"]["tools"]], ["retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind"])
         c.stage(answer="Yes", approve=True, yes=True, dialog="yes", answered_by="elicitation:claude-code")
         r = c.result()
         self.assertEqual((r["status"], self.status(r["staged"])), ("staged", "staged"))

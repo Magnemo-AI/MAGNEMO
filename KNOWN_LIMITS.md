@@ -59,6 +59,17 @@ of them is a roadmap item, not a surprise left for you to find.
 - **The record can lag the code within a turn.** An agent often writes a few
   steps' code at once and stages each step after it. The handoff closes the
   gap; a crash mid-turn loses what was not yet staged, as any crash does.
+- **Folds and marks read the ledger; they do not judge it.** A fold counts only
+  what the ledger recorded in its period, so the months before a vault's ledger
+  began fold as quieter than they were. A mark is a line a person writes at
+  their own terminal: it says when something happened, never what it was worth.
+- **A save is a place in the record.** A rewind moves what was kept after it
+  into the archive and keeps every byte; `rewind --undo` brings it back.
+  Nothing is deleted on any path.
+- **A yes in the chat counts unless the vault is strict.** `init --strict` (or
+  `"strict": true` in the vault's config) makes every keep a verified yes at the
+  keyholder's terminal and serves an agent with no declared scope nothing but
+  the Charter.
 - **Local and single-machine.** The vault is plain markdown on one disk.
   Multi-machine continuity works the way git works — you sync the vault
   yourself (git is the tested path). There is no hosted sync service.

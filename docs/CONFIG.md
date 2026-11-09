@@ -29,7 +29,7 @@ upgrades never break an edited config.
       "publish":       { "floor": 0, "ceiling": 1, "default_grant": 1 }
     },
     "humans": ["founder", "The Founder"],
-    "gates": [ { "name": "main", "class": "merge-code", "state": "computed", "keyholder": "The Founder", "note": "…" }, "… (six by default, see docs/GATES.md)" ]
+    "gates": [ { "name": "main", "class": "merge-code", "state": "computed", "keyholder": "you", "note": "…" }, "… (six by default, see docs/GATES.md)" ]
   },
   "bootpack": {
     "charter_tag": "charter",
@@ -40,6 +40,23 @@ upgrades never break an edited config.
   }
 }
 ```
+
+## `strict` — the vault's own fence (P-108)
+
+`false` by default: a yes the person gives in the chat is carried by the agent's `keep` (ledgered unverified, capped
+per day). `true` (`magnemo init --strict`, or one line in this file): every keep is a verified yes at the keyholder's
+terminal (`magnemo yes <id>`); `keep`, `keep all` and the handoff's dialog are refused with one line and a
+`judgment.refused` ledger entry. An agent with no declared scope (`MAGNEMO_SCOPE` unset) is served nothing by
+`retrieve` and `bootpack` but the Charter, and `pending` shows note bodies and first lines only inside the agent's
+scope (the rest are counted, not shown). For a company's own vault, or a serious builder's.
+
+## `stores_on_first_keep` — the mount is additive (P-108)
+
+Written by `magnemo init` when the folder already held the person's own files (an Obsidian vault, a project): MAGNEMO
+then writes only `_staging/`, `_ledger/`, `_index/` (its README goes there) and `_config/`, and a store's folder is made
+when the first note is kept into it. A new, empty folder gets every partition's folders and a README, as before.
+`_config/mounts.json` keeps each MCP config file as it was before the mount, so `magnemo unmount` puts it back byte
+for byte (or removes it, when the mount made it).
 
 ## `kairos` — deterministic salience at stage time — so you read what mattered first
 

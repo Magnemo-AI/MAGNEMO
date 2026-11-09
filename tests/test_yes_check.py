@@ -175,7 +175,7 @@ class TestEveryHumanVerb(Case):
 class TestTheMcpSideStaysTheWall(Case):
     def test_promotion_is_still_not_a_tool(self):
         from magnemo import mcp
-        self.assertEqual(mcp.TOOL_NAMES, ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending"))
+        self.assertEqual(mcp.TOOL_NAMES, ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind"))
         self.assertEqual([t["name"] for t in mcp.tools_spec()], list(mcp.TOOL_NAMES))
         for word in ("yes", "promote", "approve", "clear", "reject"):
             self.assertFalse(any(word in t["name"] for t in mcp.tools_spec()), word)

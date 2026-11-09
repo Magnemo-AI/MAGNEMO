@@ -4,6 +4,7 @@ bootpack rendering fix."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from magnemo.config import add_company_gates
 from magnemo.vault import Vault
 from magnemo import bootpack, doctor
 
@@ -129,7 +130,7 @@ class TestFreshVaultBootpackRendering(unittest.TestCase):
     def test_empty_ledger_never_prints_epoch(self):
         d = tempfile.mkdtemp()
         try:
-            v = Vault(os.path.join(d, "vault")); v.init()
+            v = Vault(os.path.join(d, "vault")); v.init(); add_company_gates(v.root)  # a company's vault: the whole map (P-108 §2)
             text = bootpack.generate(v, "worker", None, actor="probe")
             self.assertNotIn("1970-01-01", text)
             self.assertIn("before any ledger event (fresh vault)", text)

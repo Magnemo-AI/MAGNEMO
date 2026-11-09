@@ -43,6 +43,10 @@ CONFIG_FILE = "magnemo.json"
 LEGACY_CONFIG_FILES = ("mnemosyneos.json",)
 
 DEFAULTS = {
+    # STRICT (P-108 §1.2): the vault's own fence. true = a keep takes a verified yes at the keyholder's terminal (a yes
+    # carried from the chat or a dialog is refused), and an agent with no declared scope (MAGNEMO_SCOPE) is served
+    # nothing but the Charter. `init --strict` writes it; the default stays the chat yes.
+    "strict": False,
     # THE VAULT'S SHAPE (P-19): partitions and their stores are the vault's own
     # declaration. These three are the defaults every vault is born with; a
     # vault may declare its own (the boardroom declares doctrine · state ·
@@ -137,27 +141,14 @@ DEFAULTS = {
         # "computed" reads as delegated while an active grant covers the
         # class for a non-keyholder, else locked. Keyholder-only classes are always
         # locked, whatever is written here.
+        # P-108 §2: the default ships ONE gate, promote-canon: MAGNEMO governs what becomes Memory and nothing else
+        # the agent does. merge-code, publish and the open read/stage doors are the boardroom's own (BOARDROOM_GATES);
+        # a vault that wants them adds them to its own file.
         "gates": [
-            {"name": "retrieve", "class": "read", "state": "open",
-             "keyholder": "scope wall (MAGNEMO_SCOPE)",
-             "note": "canon only; staged notes invisible until promoted"},
-            {"name": "staging", "class": "stage", "state": "open",
-             "keyholder": "partition wall + review queue",
-             "note": "the only write door; provenance mandatory; keyholders review after"},
-            {"name": "main", "class": "merge-code", "state": "computed",
-             "keyholder": "The Founder",
-             "note": "self-merge only at effective L2+ under an active grant; one log line per merge"},
-            {"name": "gate-code", "class": "merge-code", "state": "locked",
-             "keyholder": "The Founder",
-             "note": "the gates do not merge changes to the gates",
-             "paths": ["magnemo/trust.py", "magnemo/grants.py", "magnemo/gates.py",
-                       "magnemo/governance.py", "magnemo/mcp.py", "magnemo/server.py",
-                       "vault/_config/"]},
             {"name": "canon", "class": "promote-canon", "state": "locked",
-             "keyholder": "The Founder", "note": "promotion is never a tool"},
-            {"name": "publish", "class": "publish", "state": "locked",
-             "keyholder": "The Founder",
-             "note": "PyPI, npm, tags, releases, repo settings and renames"},
+             "keyholder": "you",
+             "note": "promote: the person — your `keep` carries their yes from the chat "
+                     "(ledgered unverified); `magnemo yes` at their terminal is the verified yes."},
         ],
     },
     # Boot Pack rendering.
@@ -239,4 +230,72 @@ def ensure_config(vault_root: str) -> str:
         with open(path, "w") as f:
             json.dump(DEFAULTS, f, indent=2)
             f.write("\n")
+    return path
+
+
+# P-108 §1.2 · STRICT: the vault's own fence. A yes carried from the chat or a dialog is refused with STRICT_LINE.
+STRICT_LINE = "This vault takes a verified yes: `magnemo yes {id}` at the keyholder's terminal"
+STRICT_UNSCOPED = ("This vault is strict: an agent with no declared scope (MAGNEMO_SCOPE) is served nothing but the "
+                   "Charter. The person names the partitions this agent may read in its MCP config.")
+
+
+# The gates a company's own vault may add (the boardroom's file carries them): the open read and stage doors, the
+# merge-code gates, and publish. Not the default since 0.6.13 (P-108 §2).
+BOARDROOM_GATES = [
+    {"name": "retrieve", "class": "read", "state": "open", "keyholder": "scope wall (MAGNEMO_SCOPE)",
+     "note": "canon only; staged notes invisible until promoted"},
+    {"name": "staging", "class": "stage", "state": "open", "keyholder": "partition wall + review queue",
+     "note": "the only write door; provenance mandatory; keyholders review after"},
+    {"name": "main", "class": "merge-code", "state": "computed", "keyholder": "you",
+     "note": "self-merge only at effective L2+ under an active grant; one log line per merge"},
+    {"name": "gate-code", "class": "merge-code", "state": "locked", "keyholder": "you",
+     "note": "the gates do not merge changes to the gates",
+     "paths": ["magnemo/trust.py", "magnemo/grants.py", "magnemo/gates.py", "magnemo/governance.py",
+               "magnemo/mcp.py", "magnemo/server.py", "vault/_config/"]},
+    {"name": "publish", "class": "publish", "state": "locked", "keyholder": "you",
+     "note": "PyPI, npm, tags, releases, repo settings and renames"},
+]
+
+
+def add_company_gates(vault_root: str) -> str:
+    """Declare the boardroom's gates in a vault's own file (read, stage, main, gate-code, canon, publish, in the map's
+    order): what a company's vault adds when MAGNEMO governs more than its Memory."""
+    path = config_path(vault_root)
+    with open(path) as f:
+        d = json.load(f)
+    canon = next(g for g in DEFAULTS["trust"]["gates"] if g["class"] == "promote-canon")
+    d.setdefault("trust", {})["gates"] = copy.deepcopy(BOARDROOM_GATES[:4] + [canon] + BOARDROOM_GATES[4:])
+    with open(path, "w") as f:
+        json.dump(d, f, indent=2)
+        f.write("\n")
+    return path
+
+
+def is_strict(vault_root: str) -> bool:
+    """P-108 §1.2: the vault declares `strict: true` in its config."""
+    return load_config(vault_root).get("strict") is True
+
+
+def set_strict(vault_root: str) -> str:
+    """`init --strict`: write `strict: true` into the vault's config file, one line, the rest of the file as it was."""
+    return set_key(vault_root, "strict", True)
+
+
+def set_key(vault_root: str, key: str, value) -> str:
+    """Set one top-level key in the vault's config file: a key already there is set in place; a new one is one new
+    first line, every other byte as it was."""
+    path = config_path(vault_root)
+    with open(path) as f:
+        raw = f.read()
+    d = json.loads(raw)
+    if d.get(key) == value and key in d:
+        return path
+    if key in d or not d:
+        d[key] = value
+        raw = json.dumps(d, indent=2) + "\n"
+    else:                                               # one new first line; every other byte as it was
+        raw = "{\n  %s: %s,\n" % (json.dumps(key), json.dumps(value)) + raw.lstrip()[1:].lstrip("\n")
+    json.loads(raw)                                     # never write a file that does not parse
+    with open(path, "w") as f:
+        f.write(raw)
     return path

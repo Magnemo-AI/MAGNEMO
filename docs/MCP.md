@@ -144,8 +144,11 @@ Returns `{staged, salience, salience_components, duplicate_of, duplicate_similar
 ### `bootpack(scope?, class?)`
 The document a session reads first. `class` = `worker` (lean) | `partner`
 (adds the relationship layer when a codex exists). Sections, in doctrine order:
-Charter (verbatim, never fabricated) → **gates** (the Gate Map at ledger time) →
-**your autonomy** (the mounting agent's own scorecard, `MAGNEMO_AGENT`) → canon digest → open threads & KAIROS-ranked queue → **last handoff** → ledger tail. Pure function of vault state: same state,
+what MAGNEMO governs (a vault with only the `canon` gate: "MAGNEMO governs one thing: what becomes Memory…") →
+Charter (verbatim, never fabricated) → **gates** and **your autonomy** (only in a vault that declares gates beyond
+`canon`, a company's: the Gate Map at ledger time and the mounting agent's own scorecard) → canon digest → open
+threads & KAIROS-ranked queue ("Staged = written down, not yet kept. Kept = Memory. Both are yours to read.") →
+**last handoff** → ledger tail. Pure function of vault state: same state,
 same bytes. The MCP path returns the pack; it never writes `_index/`.
 
 ### `handoff(usage, trigger, cut?)`
@@ -171,6 +174,9 @@ offset (`Oct 27, 10:12 PM −07:00`); the files and the ledger stay UTC.
 With `note` (an id, or its last eight characters), one staged note whole: its body, its provenance (author, source,
 written), labelled `staged · not yet Memory`. This is not `retrieve`, which serves Memory only; it is how a note left for
 later stays within an agent's reach, on every transport. A note Sentinel holds returns its alert and no body.
+A staged Charter (a note titled Charter, with the charter tag) is not counted with the others: `pending` returns it as
+`charter`, and its `say` asks about it in the same one line. After a mark, `since` says what was kept since it and what
+waits.
 
 ### The first line
 `magnemo mount` writes this block into the file the client reads first (`CLAUDE.md` for Claude Code,
@@ -184,6 +190,30 @@ unmount` removes it. Claude Desktop reads no project file first: put the same wo
 
 The boot pack carries it in one sentence under its title. `mount` writes the absolute path of the server it found;
 `doctor` checks that path, and checks only MAGNEMO's own entries; any other server is listed and left unchecked.
+
+## THE SAVE POINT (P-109)
+
+- `save(name)`: the person says "save point: before the migration"; the agent saves it. A save is a mark (the ledger's `cabinet.mark`), from the chat `chat-text · unverified`; `magnemo mark` at the terminal is the verified one. It changes nothing else.
+- `rewind(save)` asks one question first ("Rewind to '…'? Everything kept after it moves to the archive, nothing is deleted, and `magnemo rewind --undo` brings it back."); on the person's yes (`confirm: true`) every note kept after the save is archived, its bytes kept under `_index/archive/rewind/<id>/`, and a note it had superseded comes back. `undo: true` (or `magnemo rewind --undo`) reverses the last rewind byte for byte. A strict vault takes a rewind only at the terminal.
+- `retrieve(asof, since)`: a date or a save's name; Memory as it stood then, read from the ledger, read-only, inside the agent's scope.
+- `pending` and the boot pack list the saves newest first ("Saves: before the migration (Nov 1, 5:10 PM) · first cut (Oct 29)"); a fold lists its period's saves and rewinds, and the map shows them by month.
+
+## THE CABINET — time is the index
+Six verbs for a person to see the record by time. None is a tool: each reads the ledger or writes a receipt, none
+changes what an agent can write (staging stays the only agent write), and none asks mid-work.
+- **The starter Charter.** `magnemo init` stages one note, `Charter`, with three lines to fill; until the person keeps
+  it, the boot pack and `pending` say "Charter: staged, not yet yours — say keep, or write your own", and `keep all`
+  never keeps it.
+- **`magnemo fold daily|weekly|monthly|quarterly`** writes one receipt note for the period, from the ledger, under
+  `receipts/folds/`; a `handoff` writes the daily fold itself once a local day has passed.
+- **`magnemo mark "<name>"`** writes a milestone line at the person's own terminal (the yes check); the boot pack and
+  `pending` then say "Since <the mark>: N kept · M waiting".
+- **`magnemo index`** renders `_index/INDEX.md`, the map of the record by time, on demand and on every fold; the boot
+  pack's first line after the Charter points at it.
+- **`magnemo vaults`** lists every vault this computer knows by name (`init` and `mount` name them; `init --name`);
+  `--vault <name>` works on every verb.
+- **`magnemo asof <date> [query]`** prints what was canon at the end of that local day, replayed from the ledger;
+  `--full` prints each body as it stood. Read-only.
 
 ---
 

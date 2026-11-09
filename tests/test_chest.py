@@ -108,7 +108,7 @@ class TestTheLaw(unittest.TestCase):
 
     def test_four_verb_server_stays_four(self):
         from magnemo import mcp
-        self.assertEqual(len(mcp.tools_spec()), 7)
+        self.assertEqual(len(mcp.tools_spec()), 9)                       # P-109: and save and rewind
 
 
 class TestGauntlet(unittest.TestCase):

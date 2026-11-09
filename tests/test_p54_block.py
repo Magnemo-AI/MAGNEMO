@@ -107,7 +107,7 @@ class TestTheWord(unittest.TestCase):
 class TestTheCount(unittest.TestCase):
     """D3: the four tools stay four; `yes` is never a tool."""
     def test_tool_names_are_the_four(self):
-        self.assertEqual(mcp.TOOL_NAMES, ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending"))
+        self.assertEqual(mcp.TOOL_NAMES, ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind"))
         self.assertEqual([t["name"] for t in mcp.tools_spec()], list(mcp.TOOL_NAMES))
     def test_the_boot_line_reports_the_queue(self):
         tmp = tempfile.mkdtemp(); Vault(tmp).init()

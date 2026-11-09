@@ -43,6 +43,13 @@ from . import kairos, desk, handoff as _handoff, trust as _trust, gates as _gate
 
 CLASSES = ("worker", "partner")
 
+# P-108 §2 · THE WORDS THE AGENT SEES. A stranger's vault (no gate beyond promote-canon) opens on what MAGNEMO governs
+# and what it never does; the Gate Map and the autonomy ladder are shown only where a vault declares more.
+GOVERNS = ("MAGNEMO governs one thing: what becomes Memory. Your work, your code, your design, your judgment are yours "
+           "— never ask permission for them. Write notes as you go; the person says keep when they want one kept; "
+           "never stop to ask. Stage in the same reply as the step's last edit, alongside it — never a turn of its own.")
+STAGED_KEPT = "Staged = written down, not yet kept. Kept = Memory. Both are yours to read."
+
 CHARTER_PLACEHOLDER = (
     "> **CHARTER NOT YET PROMOTED.** No canonical note carries the charter tag.\n"
     "> This placeholder is deliberate — the Charter is never fabricated.\n"
@@ -128,9 +135,12 @@ def scorecard_lines(vault: Vault, actor: str, as_of: str, cfg: dict, entries: li
 
 
 def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
-             cfg: dict | None = None, codex_source=None, actor: str | None = None) -> str:
+             cfg: dict | None = None, codex_source=None, actor: str | None = None,
+             charter_only: bool = False) -> str:
     """Render the boot pack. Pure: same state in, same bytes out. With
-    `actor`, the pack also carries that actor's own autonomy scorecard."""
+    `actor`, the pack also carries that actor's own autonomy scorecard.
+    `charter_only` (P-108 §1.2, a strict vault's unscoped agent): the Charter
+    and the line that says why, nothing else."""
     if cls not in CLASSES:
         raise ValueError(f"unknown boot class: {cls} (worker|partner)")
     if scope is not None and scope not in vault.partitions:
@@ -147,6 +157,13 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     L = []
     L.append(f"# BOOT PACK — magnemo · {cls} boot · scope: {scope or 'all'}")
     L.append("")
+    entries = ledger.entries()
+    as_of = _trust.ledger_time(vault, entries)
+    gmap = _gates.gate_map(vault, as_of, cfg, entries)
+    company = _gates.beyond_promote(gmap)            # the vault governs more than Memory: the map and the ladder show
+    if not company:
+        L.append(GOVERNS)
+        L.append("")
     from .firstline import BOOT_LINE
     L.append(BOOT_LINE)                              # P-106 addendum B · THE FIRST LINE: a session that boots hears it here too
     L.append("")
@@ -159,12 +176,35 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     L.append("## THE CHARTER")
     L.append("")
     charter = _find_charter(canon_all, bp["charter_tag"].strip().lower())
-    if charter is None:
+    from . import cabinet
+    drafts = cabinet.charters_waiting(vault) if charter is None else []
+    if charter is None and drafts:                   # P-107 · THE STARTER CHARTER: staged, and it says so
+        d = drafts[-1]
+        L.append(f"> **{cabinet.CHARTER_LINE}.**")
+        L.append(f"> *{d.title}* — `_staging/{d.id}.md` (pending {d.id[-8:]} reads it). It is a draft, not Memory, "
+                 "until the person keeps it.")
+    elif charter is None:
         L.append(CHARTER_PLACEHOLDER)
     else:
         L.append(f"*{charter.title}* — `{charter.partition}/{charter.store}/{charter.id}.md`")
         L.append("")
         L.append(charter.body.rstrip())
+        newer = cabinet.charters_waiting(vault)
+        if newer:                                    # a new Charter waits: named, never served until it is kept
+            L.append("")
+            L.append(f"> {cabinet.NEW_CHARTER_LINE}: `_staging/{newer[-1].id}.md` (pending {newer[-1].id[-8:]} reads it).")
+    L.append("")
+    if charter_only:
+        from .config import STRICT_UNSCOPED
+        L.append(STRICT_UNSCOPED)
+        L.append("")
+        return "\n".join(L)
+
+    asof = cabinet.index_as_of(vault)                # P-107 · THE INDEX: the first line after the Charter points at the map
+    if asof:
+        L.append(f"The map: _index/INDEX.md, as of {asof}.")
+        L.append("")
+    L.append(cabinet.TEACH_LINE + " (retrieve with asof and since: a date or a save's name.)")   # P-109 · RECALL BY DATE
     L.append("")
 
     # ---- 1b · EXCERPTS — lifted verbatim from canonical notes (vault-sourced: restores boot identically) ----
@@ -204,22 +244,21 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
             L.append(codex.rstrip())
             L.append("")
 
-    # ---- 3 · GATES — the walls, at ledger time ----
-    entries = ledger.entries()
-    as_of = _trust.ledger_time(vault, entries)
+    # ---- 3 · GATES — the walls, at ledger time (only where the vault declares a gate beyond promote-canon) ----
     # Fresh vault: ledger_time's epoch sentinel stays (deterministic maths
     # downstream) but is never SHOWN — a 1970 timestamp reads as a clock bug.
     at = ("before any ledger event (fresh vault)" if as_of == _trust.EPOCH
           else f"at ledger time {as_of}")
-    L.append("## GATES")
-    L.append("")
-    L.append(f"The Gate Map {at}. locked = keyholders only · "
-             "open = inside the walls · delegated = granted to the actors named.")
-    L.extend(_gates.bootpack_lines(_gates.gate_map(vault, as_of, cfg, entries)))
-    L.append("")
+    if company:
+        L.append("## GATES")
+        L.append("")
+        L.append(f"The Gate Map {at}. locked = keyholders only · "
+                 "open = inside the walls · delegated = granted to the actors named.")
+        L.extend(_gates.bootpack_lines(gmap))
+        L.append("")
 
-    # ---- 3b · YOUR AUTONOMY — the booting actor's own scorecard ----
-    if actor:
+    # ---- 3b · YOUR AUTONOMY — the booting actor's own scorecard (a company's vault only) ----
+    if actor and company:
         L.append(f"## YOUR AUTONOMY — {actor}")
         L.append("")
         L.append(f"Your levels {at}. You always know your own level.")
@@ -263,7 +302,17 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
         L.append(f"- {n.title} ({n.status}, {n.partition}/{n.store}, `{n.id}`)")
     L.append("")
     queue = desk.waiting(vault, scope)                    # P-106 addendum C · ONE COUNT: pending and keep all say the same
+    L.append(STAGED_KEPT)
     L.append(f"Review queue: {desk.count_line(queue)}")
+    if cfg.get("strict") is True:                         # P-108 §1.2: the agent says what waits; it never calls keep
+        from .config import STRICT_LINE
+        L.append(STRICT_LINE.format(id="<id>") + ". Tell the person which notes wait; do not call keep.")
+    since = cabinet.since_line(vault, ledger.entries(), desk.counts(queue))   # P-107 · THE MARK
+    if since:
+        L.append(since)
+    saves = cabinet.saves_line(vault, ledger.entries())   # P-109 · THE SAVE POINT: newest first
+    if saves:
+        L.append(saves)
     held = [n for n in queue if desk.is_held(n)]
     if held:                                              # P-74b: the alarm, one line, never withheld
         L.append(f"Sentinel held {len(held)} note{'s' if len(held) != 1 else ''} — magnemo review")

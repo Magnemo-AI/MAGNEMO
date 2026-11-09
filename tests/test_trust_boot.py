@@ -1,6 +1,7 @@
 """P-02 B4 — the agent always knows its own level: boot pack + handoff."""
 import json, os, shutil, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from magnemo.config import add_company_gates
 from magnemo.vault import Vault
 from magnemo import trust, grants, bootpack, handoff
 
@@ -14,7 +15,7 @@ def day(n):
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.v = Vault(self.dir); self.v.init()
+        self.v = Vault(self.dir); self.v.init(); add_company_gates(self.dir)  # a company's vault: the whole map (P-108 §2)
 
     def tearDown(self):
         shutil.rmtree(self.dir)

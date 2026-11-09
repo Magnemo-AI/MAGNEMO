@@ -48,11 +48,164 @@ def _gov(path):
 def cmd_init(a):
     v = Vault(a.vault)
     v.init()
-    print(f"Vault initialized at {v.root}")
+    from . import cabinet
+    if cabinet.stage_starter_charter(v) is not None:     # P-107 · THE STARTER CHARTER: staged, never canon
+        print(cabinet.INIT_LINE)
+        print(f"It is at {v.root}.")
+    else:
+        print(f"Vault initialized at {v.root}")
+    _name_vault(v.root, getattr(a, "name", ""))          # P-107 · NAMED VAULTS
+    if getattr(a, "strict", False):                      # P-108 §1.2 · THE VAULT'S OWN FENCE
+        from .config import set_strict
+        set_strict(v.root)
+        print("Strict: a keep takes a verified yes at your terminal (magnemo yes <id>); an agent sees only what its "
+              "MAGNEMO_SCOPE names.")
     print("Plain markdown — view it in any editor. Agents connect via the Magnemo MCP server.")
     print()
     print("Next:  magnemo mount    # register the MCP server in this project's .mcp.json")
     print("       magnemo doctor   # verify everything, mount included")
+
+
+def _name_vault(root, name=""):
+    """P-107 · NAMED VAULTS: init and mount record the vault under a name (never an agent's tool). A registry that
+    cannot be written costs nothing but the name."""
+    from . import cabinet
+    try:
+        n = cabinet.register(root, name or "")
+    except ValueError as e:
+        print(f"Not named: {e}")
+        return None
+    except OSError as e:
+        print(f"Not named: {cabinet.registry_path()} could not be written ({e.strerror or e})")
+        return None
+    if n:
+        print(f"Named {n!r}: magnemo vaults lists every vault this computer knows; --vault {n} works on any verb.")
+    return n
+
+
+def cmd_mark(a):
+    """P-107 · THE MARK: `magnemo mark "<name>"` — a milestone line in the ledger. A person's act (the yes check)."""
+    from . import cabinet
+    g = _gov(a.vault)
+    by, ran_by = _yes_check(g, getattr(a, "by", ""), "mark", a.name)[:2]
+    try:
+        m = cabinet.mark(g.vault, a.name, by, ran_by=ran_by)
+    except ValueError as e:
+        print(str(e))
+        sys.exit(2)
+    print(f"Marked \u201c{m['subject']}\u201d · {_local(m['ts'])} · by {by}")
+    print("The boot pack and pending now count from here: " + cabinet.since_line(g.vault))
+
+
+def cmd_rewind(a):
+    """P-109 · THE SAVE POINT: `magnemo rewind "<save>"` — every note kept after the save moves to the archive, nothing
+    deleted; `magnemo rewind --undo` reverses the last rewind exactly. A person's act: the yes check, then one question."""
+    from . import cabinet
+    g = _gov(a.vault)
+    if a.undo:
+        r = cabinet.last_rewind(g.vault)
+        if r is None:
+            print("No rewind to undo.")
+            sys.exit(2)
+        by, ran_by = _yes_check(g, getattr(a, "by", ""), "rewind", "--undo")[:2]
+        q = (f"Undo the rewind to \u201c{r.get('subject')}\u201d? Everything it moved to the archive comes back, and what "
+             "it brought back goes to the archive again; nothing is deleted. [y/N] ")
+    else:
+        save = cabinet.find_save(g.vault, a.save or "")
+        if save is None:
+            known = [m.get("subject") for m in cabinet.saves(g.vault)]
+            print(f"No save named \u201c{a.save}\u201d." + (" Saves: " + ", ".join(f"\u201c{k}\u201d" for k in known) if known else ""))
+            sys.exit(2)
+        by, ran_by = _yes_check(g, getattr(a, "by", ""), "rewind", save.get("subject"))[:2]
+        q = (f"Rewind to \u2018{save.get('subject')}\u2019? Everything kept after it moves to the archive, nothing is "
+             "deleted, and `magnemo rewind --undo` brings it back. [y/N] ")
+    try:
+        ans = input(q).strip().lower()
+    except EOFError:
+        ans = ""
+    if ans not in ("y", "yes"):
+        print("Not rewound. Nothing changed.")
+        return
+    if a.undo:
+        out = cabinet.undo_rewind(g.vault, by, ran_by=ran_by)
+        print(f"Undone: the rewind to \u201c{out['save']}\u201d. {len(out['back'])} back in Memory, "
+              f"{len(out['archived'])} in the archive again.")
+    else:
+        out = cabinet.rewind(g.vault, save.get("subject"), by, ran_by=ran_by)
+        print(f"Rewound to \u201c{out['save']}\u201d: {len(out['rewound'])} kept after it moved to the archive "
+              f"({cabinet.REWIND_ARCHIVE}/{out['rid']}/), {len(out['restored'])} back in Memory. Notes staged since stay staged. "
+              "magnemo rewind --undo brings it back.")
+
+
+def _local(ts):
+    from . import desk
+    return desk.local(ts)
+
+
+def cmd_index(a):
+    """P-107 · THE INDEX (#185): `magnemo index [--scope P]` renders _index/INDEX.md, the map of the record by time."""
+    from . import cabinet
+    g = _gov(a.vault)
+    try:
+        path = cabinet.write_index(g.vault, a.scope or None)
+    except ValueError as e:
+        print(str(e))
+        sys.exit(2)
+    print(f"The map: {os.path.relpath(path, os.getcwd())}")
+
+
+def cmd_vaults(a):
+    """P-107 · NAMED VAULTS: every vault this computer knows, with its last fold and last mark."""
+    from . import cabinet
+    rows = cabinet.listing()
+    if not rows:
+        print(f"No named vault yet ({cabinet.registry_path()}). magnemo init and magnemo mount name the vault they make.")
+        return
+    w = max(len(r["name"]) for r in rows)
+    for r in rows:
+        f, m = r["last_fold"], r["last_mark"]
+        print(f"{r['name']:<{w}}  {r['path']}" + ("" if r["here"] else "  (not there now)"))
+        print(f"{'':<{w}}  last fold: " + (f"{f['subject']} ({_local(f['ts'])})" if f else "none")
+              + " · last mark: " + (f"\u201c{m['subject']}\u201d ({_local(m['ts'])})" if m else "none"))
+
+
+def cmd_asof(a):
+    """P-107 · AS-OF: `magnemo asof <date> [query] [--full]` — what was canon at the end of that local day. Read-only."""
+    from . import cabinet
+    g = _gov(a.vault)
+    try:
+        out = cabinet.asof(g.vault, a.when, " ".join(a.query))
+    except ValueError as e:
+        print(str(e))
+        sys.exit(2)
+    rows = out["rows"]
+    at = cabinet._stamp(out["at"])
+    print(f"Canon as of {at}: {len(rows)} note{'s' if len(rows) != 1 else ''}" + (f" matching {' '.join(a.query)!r}" if a.query else "")
+          + ". Read from the ledger; nothing was changed.")
+    for n, ts, by in rows:
+        print(f"- {n.title}  ({n.partition}/{n.store} · `{n.id}` · kept {_local(ts)} by {by})")
+        if a.full:
+            print("  " + cabinet.body_as_of(n.body, out["at"]).replace("\n", "\n  "))
+            print()
+
+
+def cmd_fold(a):
+    """P-107 · THE FOLD: `magnemo fold [daily|weekly|monthly|quarterly] [--for YYYY-MM-DD]` — one receipt note for the
+    period, from the ledger, under receipts/folds/. The stamp we write by hand every night, as an engine verb."""
+    import datetime as _dt
+    from . import cabinet
+    g = _gov(a.vault)
+    try:
+        day = _dt.date.fromisoformat(a.day) if a.day else None
+    except ValueError:
+        print(f"--for takes a date as YYYY-MM-DD, not {a.day!r}")
+        sys.exit(2)
+    out = cabinet.fold(g.vault, a.period, day, by=_ran_by())
+    r = out["gather"]
+    print(f"Folded {r['label']}: {os.path.relpath(out['path'], os.getcwd())}")
+    print(f"  {len(r['kept'])} kept · {len(r['dropped'])} dropped · {r['waiting']} waiting · {r['held']} held · "
+          f"{len(r['handoffs'])} handoffs · {len(r['marks'])} marks · {sum(r['trust'].values())} trust events"
+          + ("" if r["complete"] else "  (the period is not over yet)"))
 
 
 def _fmt_salience(n):
@@ -749,6 +902,8 @@ def cmd_mount(a):
         except json.JSONDecodeError as e:
             print(f"{target} is not valid JSON ({e.msg}) — fix it first; nothing written")
             sys.exit(1)
+    made = not os.path.isfile(target)               # P-108 §1.5: unmount takes away only a file mount made
+    raw_before = None if made else open(target, encoding="utf-8").read()
     servers = data.setdefault("mcpServers", {})
     if servers.get("magnemo") == entry:
         print(f"magnemo already registered in {target} — nothing to do")
@@ -756,9 +911,10 @@ def cmd_mount(a):
         servers["magnemo"] = entry
         d = os.path.dirname(os.path.abspath(target))
         os.makedirs(d, exist_ok=True)
+        text = _with_entry(raw_before, entry, data) if raw_before is not None else json.dumps(data, indent=2) + "\n"
         with open(target, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-            f.write("\n")
+            f.write(text)
+        _mounts(v.root, add=os.path.abspath(target), before=raw_before)
         print(f"Registered MCP server 'magnemo' in {target} ({how}):")
         print(json.dumps({"magnemo": entry}, indent=2))
     # P-106 addendum B · THE FIRST LINE: the file the client reads first says where this project's Memory is.
@@ -771,6 +927,7 @@ def cmd_mount(a):
         print("This client reads no project file first. Put these words where it reads its instructions:")
         print("  " + firstline.FIRST_LINE)
     print()
+    _name_vault(v.root)                                  # P-107 · NAMED VAULTS: mount names it too
     print("Verify:  magnemo doctor")
 
 
@@ -817,6 +974,53 @@ def _ephemeral() -> bool:
     return bool(re.search(r"/(archive|builds|environments)-v\d+/", sys.prefix.replace("\\", "/") + "/"))
 
 
+def _mounts(vault_root: str, add: str = "", drop: str = "", before=None) -> dict:
+    """{MCP config path: its text before the mount ("" when mount made it)} for this vault's mounts
+    (<vault>/_config/mounts.json), so unmount puts back exactly what was there (P-108 §1.5)."""
+    p = os.path.join(vault_root, "_config", "mounts.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            made = dict(json.load(f).get("mounts") or {})
+    except (OSError, ValueError, AttributeError):
+        made = {}
+    if add or drop:
+        if add and add not in made:                     # the first mount's "before" is the one that counts
+            made[add] = before if before is not None else ""
+        made.pop(drop, None)
+        if os.path.isdir(os.path.dirname(p)):
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"mounts": made}, f, indent=2)
+                f.write("\n")
+    return made
+
+
+def _same_json(text: str, data) -> bool:
+    try:
+        return json.loads(text) == data
+    except ValueError:
+        return False
+
+
+def _with_entry(raw: str, entry: dict, data: dict) -> str:
+    """The person's .mcp.json with magnemo's entry written into its own text: every other byte as it was. Falls back
+    to a clean dump only when the text cannot take the entry in place (the result is always checked by parsing)."""
+    import re
+    m = re.search(r'"mcpServers"\s*:\s*\{', raw)
+    if m and "magnemo" not in (json.loads(raw).get("mcpServers") or {}):
+        ls = raw.rfind("\n", 0, m.start()) + 1
+        base = re.match(r"[ \t]*", raw[ls:]).group(0)
+        after = raw[m.end():]
+        nxt = re.match(r"\s*", after).group(0)
+        unit = "\t" if "\t" in base else (" " * max(2, len(base))) if base else "  "
+        block = json.dumps({"magnemo": entry}, indent=len(unit) if unit != "\t" else 1)[1:-1].strip("\n")
+        block = "\n".join((base + ln if unit != "\t" else base + ln.replace(" ", "\t", 1)) for ln in block.split("\n"))
+        empty = after[len(nxt):].startswith("}")
+        text = raw[:m.end()] + "\n" + block + ("" if empty else ",") + ("\n" + base if empty else nxt) + after[len(nxt):]
+        if _same_json(text, data):
+            return text
+    return json.dumps(data, indent=2) + "\n"
+
+
 def cmd_unmount(a):
     """Take magnemo out of a project MCP config, and the first line out of the file the client reads first. Every other
     server and every other line stays as it was. The vault is not touched."""
@@ -830,11 +1034,25 @@ def cmd_unmount(a):
             print(f"{target} is not valid JSON ({e.msg}) — fix it first; nothing changed")
             sys.exit(1)
         if "magnemo" in (data.get("mcpServers") or {}):
+            vault = ((data["mcpServers"]["magnemo"].get("env") or {}).get("MAGNEMO_VAULT") or "")
             del data["mcpServers"]["magnemo"]
-            with open(target, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-                f.write("\n")
-            print(f"Removed 'magnemo' from {target}; the other servers there are as they were.")
+            here = os.path.abspath(target)
+            made = _mounts(vault) if vault else {}
+            was = made.get(here)
+            if was == "" and data == {"mcpServers": {}}:
+                os.remove(target)                       # mount made this file and nothing else is in it: it goes
+                _mounts(vault, drop=here)
+                print(f"Removed {target}: mount made it, and nothing else was in it.")
+            elif was and _same_json(was, data):
+                with open(target, "w", encoding="utf-8") as f:
+                    f.write(was)                        # the file exactly as it was before the mount, byte for byte
+                _mounts(vault, drop=here)
+                print(f"Removed 'magnemo' from {target}; the file is as it was before the mount, byte for byte.")
+            else:
+                with open(target, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                    f.write("\n")
+                print(f"Removed 'magnemo' from {target}; the other servers there are as they were.")
         else:
             print(f"magnemo is not registered in {target}.")
     else:
@@ -1197,7 +1415,13 @@ def main():
     p.add_argument("--version", action="version", version=f"magnemo {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("init");    s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_init)
+    s = sub.add_parser("init");    s.add_argument("--name", default="", help="P-107: the name this vault goes by (magnemo vaults, --vault <name>)"); s.add_argument("--strict", action="store_true", help="P-108: keeps take a verified yes; an agent with no declared scope sees only the Charter"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_init)
+    s = sub.add_parser("rewind", help="P-109: back to a save; nothing deleted (--undo reverses the last rewind)"); s.add_argument("save", nargs="?", default=""); s.add_argument("--undo", action="store_true"); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_rewind)
+    s = sub.add_parser("mark", help="P-107: a milestone line in the ledger (a person's act)"); s.add_argument("name"); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_mark)
+    s = sub.add_parser("index", help="P-107: render _index/INDEX.md, the map of the record by time"); s.add_argument("--scope", default="", help="one partition"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_index)
+    s = sub.add_parser("vaults", help="P-107: every vault this computer knows, by name"); s.set_defaults(f=cmd_vaults)
+    s = sub.add_parser("asof", help="P-107: what was canon on a date (read-only)"); s.add_argument("when", help="YYYY-MM-DD (the end of that local day) or a stamp"); s.add_argument("query", nargs="*", help="words the note must contain"); s.add_argument("--full", action="store_true", help="print each note's body as it stood"); s.set_defaults(f=cmd_asof, vault=DEF)
+    s = sub.add_parser("fold", help="P-107: one receipt note for a period, from the ledger (receipts/folds/)"); s.add_argument("period", nargs="?", default="daily", choices=["daily", "weekly", "monthly", "quarterly"]); s.add_argument("--for", dest="day", default="", help="a date (YYYY-MM-DD) inside the period to fold; default: today"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_fold)
     s = sub.add_parser("review");  s.add_argument("vault", nargs="?", default=DEF); s.add_argument("--batch", type=int, default=None, help="max notes this pass (default: config review.batch)"); s.set_defaults(f=cmd_review)
     s = sub.add_parser("flag");    s.add_argument("note_id"); s.add_argument("--by", required=True); s.add_argument("--reason", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_flag)
     s = sub.add_parser("rescore"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_rescore)
@@ -1256,6 +1480,27 @@ def main():
     s = sub.add_parser("unmount"); s.add_argument("--file", default=".mcp.json", help="MCP config to take magnemo out of (default: .mcp.json)"); s.set_defaults(f=cmd_unmount)
     s = sub.add_parser("doctor");  s.add_argument("--mount", action="append", help="repeatable: a .mcp.json (or its folder) to validate"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_doctor)
 
+    # P-107 · NAMED VAULTS: `--vault <name>` on any verb resolves a name (or a path) to the vault.
+    named = None
+    if "--vault" in sys.argv[1:] or any(x.startswith("--vault=") for x in sys.argv[1:]):
+        argv, rest, i = sys.argv[1:], [], 0
+        while i < len(argv):
+            x = argv[i]
+            if x == "--vault" and i + 1 < len(argv):
+                named, i = argv[i + 1], i + 2
+                continue
+            if x.startswith("--vault="):
+                named, i = x.split("=", 1)[1], i + 1
+                continue
+            rest.append(x); i += 1
+        from . import cabinet
+        path = cabinet.resolve(named)
+        if path is None:
+            known = ", ".join(sorted(cabinet.known_vaults())) or "none yet"
+            print(f"No vault named {named!r} (known: {known}). magnemo vaults lists them.")
+            sys.exit(1)
+        sys.argv[1:] = rest
+        named = path
     # Python 3.11's argparse gives a trailing optional positional (the vault) away too early when flags sit
     # between it and the first positional: `magnemo promote ID --by NAME VAULT` came back "unrecognized
     # arguments". 3.12+ parses it; this keeps 3.11 honest: one leftover word is the vault.
@@ -1265,6 +1510,10 @@ def main():
             a.vault = extra[0]
         else:
             p.error("unrecognized arguments: " + " ".join(extra))
+    if named is not None and hasattr(a, "vault"):
+        if a.vault != DEF and os.path.abspath(a.vault) != os.path.abspath(named):
+            p.error(f"--vault names {named}, and the command names {a.vault}: give one")
+        a.vault = named
     try:
         a.f(a)
     except KeyboardInterrupt:

@@ -3,7 +3,7 @@ import json, os, shutil, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from magnemo.vault import Vault
 from magnemo.governance import Governance
-from magnemo.config import load_config, DEFAULTS
+from magnemo.config import load_config, DEFAULTS, add_company_gates, BOARDROOM_GATES
 from magnemo import trust, grants, gates, bootpack
 
 F = "The Founder"
@@ -16,7 +16,7 @@ def day(n):
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.v = Vault(self.dir); self.v.init()
+        self.v = Vault(self.dir); self.v.init(); add_company_gates(self.dir)  # a company's vault: the whole map (P-108 §2)
 
     def tearDown(self):
         shutil.rmtree(self.dir)
@@ -27,7 +27,11 @@ class Base(unittest.TestCase):
 
 class TestDefinitions(unittest.TestCase):
     def test_defaults_cover_every_class_and_lock_human_only(self):
-        defs = gates.definitions(DEFAULTS)
+        # P-108 §2: the default ships one gate; a company's vault adds the rest, and together they cover every class
+        self.assertEqual([d["name"] for d in gates.definitions(DEFAULTS)], ["canon"])
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["trust"]["gates"] = BOARDROOM_GATES[:4] + cfg["trust"]["gates"] + BOARDROOM_GATES[4:]
+        defs = gates.definitions(cfg)
         self.assertEqual({d["class"] for d in defs}, set(trust.CLASSES))
         for d in defs:
             if d["class"] in trust.HUMAN_ONLY:
@@ -43,6 +47,21 @@ class TestDefinitions(unittest.TestCase):
         for d in gates.definitions(cfg):
             if d["name"] in ("canon", "publish"):
                 self.assertEqual(d["state"], "locked")
+
+    def test_the_promote_gate_reads_in_the_rider_words_even_in_an_old_config(self):
+        # P-107 rider: every vault's config file was written with "promotion is never a tool"; it reads in the new
+        # words, the gate stays locked and keyholder-only. A note the founder wrote himself is his.
+        cfg = json.loads(json.dumps(DEFAULTS))
+        canon = next(g for g in cfg["trust"]["gates"] if g["name"] == "canon")
+        self.assertEqual(canon["note"], gates.PROMOTE_LINE)
+        canon["note"] = "promotion is never a tool"
+        d = next(d for d in gates.definitions(cfg) if d["name"] == "canon")
+        self.assertEqual((d["note"], d["state"]), (gates.PROMOTE_LINE, "locked"))
+        lines = gates.bootpack_lines([dict(d, human_only=True, delegations=[])])
+        self.assertIn("  - " + gates.PROMOTE_LINE, lines)
+        self.assertNotIn("never a tool", "\n".join(lines))
+        canon["note"] = "my own words"
+        self.assertEqual(next(d for d in gates.definitions(cfg) if d["name"] == "canon")["note"], "my own words")
 
 
 class TestDerivedState(Base):

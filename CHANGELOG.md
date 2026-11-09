@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.6.13 — THE FENCE · THE SAVE POINT
+- **The save point.** `save` joins the agent's tools: the person says "save point: before the migration" and the
+  agent saves it, a place in the record and nothing else (a mark, from the chat unverified; `magnemo mark` at the
+  terminal is verified). `magnemo rewind "<save>"` (and `rewind` as a tool, carrying the chat yes after one question)
+  moves every note kept after the save to the archive with every byte kept; a note it had superseded comes back; notes
+  staged since stay staged, a held note stays held. `magnemo rewind --undo` reverses the last rewind byte for byte.
+  `retrieve` gains `asof` and `since` (a date or a save's name): the record as it stood then, read-only. `pending` and
+  the boot pack list the saves; a fold and the map name the saves and the rewinds.
+- **The words the agent sees.** MAGNEMO governs one thing: what becomes Memory. The default config ships one gate,
+  `canon`; merge-code, publish and the autonomy ladder are a company's own, added to its own file. A vault with only
+  that gate boots on "MAGNEMO governs one thing: what becomes Memory. Your work, your code, your design, your judgment
+  are yours — never ask permission for them. Write notes as you go; the person says keep when they want one kept;
+  never stop to ask." and shows no Gate Map and no autonomy section; a file an older init wrote reads the same unless
+  the vault's own Charter speaks of a founder. The boot pack says "Staged = written down, not yet kept. Kept = Memory.
+  Both are yours to read." No tool an agent reads says gate, autonomy, trust level or keyholder.
+- **Strict.** A vault may declare `"strict": true` (`magnemo init --strict`): a keep carried from the chat or the
+  handoff's dialog is refused with "This vault takes a verified yes: `magnemo yes <id>` at the keyholder's terminal",
+  so a scripted keep all is impossible, not capped; an agent with no declared scope is served the Charter and nothing
+  else; `pending` serves bodies only inside the agent's scope. The default stays the chat yes.
+- **The record is not a scratchpad.** `magnemo doctor` fails a venv, a wheel or a drill folder (a MAGNEMO vault or
+  `.mcp.json` of its own) inside the vault's repo that the repo does not ignore, and warns when a `CLAUDE.md` sits
+  above the vault's project folder, since an agent working there reads it too.
+- **The keyholder word.** The default keyholder is "you", not "The Founder": the boot pack says "keyholder: you",
+  and once a Charter is kept, its first line names the person. A vault's own word stands; a file written before says
+  "The Founder", which reads as "you" unless that vault's own Charter speaks of a founder.
+- **The mount is additive, proven.** `magnemo init` on a folder that already holds the person's files writes only
+  `_staging/`, `_ledger/`, `_index/` and `_config/` (the README goes in `_index/`; a store's folder is made at its first
+  keep). `mount` writes its entry into the person's own `.mcp.json` text, every other byte as it was, and `unmount`
+  puts the file back byte for byte, or removes it when the mount made it. Drilled on a copy of a real Obsidian vault
+  (50 notes), a Claude Code project with its own memory folder, and a plain folder: no byte changed outside those places,
+  and nothing of theirs entered Memory.
+
+## 0.6.12 — THE CABINET
+- **The record by time.** Six verbs let a person see what was always filing itself. None is a tool; each reads the
+  ledger or writes a receipt, and none changes what an agent can write.
+- **The starter Charter.** `magnemo init` says "Your vault is made. One note waits for you: the Charter — who your
+  agent is. Say keep when it reads like you." and stages one note, `Charter`, in the Manual's words ("Who your agent
+  is. The first memory it ever reads, in your voice."), with three lines to fill. It is staged, never canon: until it
+  is kept, the boot pack says "Charter: staged, not yet yours — say keep, or write your own" where it said "CHARTER
+  NOT YET PROMOTED". A Charter is not one of the pile: the waiting count never counts it, `keep all` never keeps it,
+  and `pending` returns it with its own line. An agent that writes it in the person's words stages a Charter that
+  supersedes the starter; the person's keep makes it theirs. A Charter draft is a note titled Charter with the charter
+  tag: a note about the Charter stays in the pile. A new Charter staged after one is kept is named under it and never
+  served until it is kept. A vault the server makes gets the starter too.
+- **The fold.** `magnemo fold daily|weekly|monthly|quarterly` (`--for <date>` for another period) writes one receipt
+  note from the ledger under `receipts/folds/`: kept (count and titles), dropped, still waiting, handoffs, marks, the
+  trust events, and one line per partition that changed. Local time, the computer's calendar (the week is ISO, Monday
+  to Sunday). A `handoff` folds each finished local day with something on the record, once.
+- **The mark.** `magnemo mark "<name>"` writes a milestone line to the ledger, through the yes check: a seat's shell is
+  refused with the standing line. The boot pack and `pending` say "Since <the mark>: N kept · M waiting".
+- **The index (#185).** `magnemo index` (`--scope <partition>`) renders `_index/INDEX.md`: the vault's shape, the
+  Charter's state, the marks, the folds by period, the last handoff, the open threads, and the record month by month
+  with what was kept. It is rewritten on every fold; the boot pack's first line after the Charter points at it ("The
+  map: _index/INDEX.md, as of <date>").
+- **Named vaults.** `init` and `mount` record the vault under a name in `~/.magnemo/vaults.json` (`init --name`;
+  `MAGNEMO_VAULTS_FILE` names another file); `magnemo vaults` lists them with their last fold and last mark, and
+  `--vault <name>` works on every verb. A vault in the system's temporary folders is never named unless a registry file
+  is named.
+- **As-of.** `magnemo asof <date> [query]` replays the ledger and prints what was canon at the end of that local day,
+  ids and titles; `--full` prints each body as it stood (lines appended later are left off). Read-only, the CLI only.
+- **The promote gate's words.** The Gate Map's line for `canon` says "promote: the person — your `keep` carries their
+  yes from the chat (ledgered unverified); `magnemo yes` at their terminal is the verified yes." in the boot pack and
+  in `magnemo gates`, also in a vault whose config file still holds the old words. The gate is unchanged: locked,
+  keyholder-only.
+
 ## 0.6.11.post1 — THE DOORS CATCH UP
 - **The words on PyPI say what the engine does.** The project page is the README as it reads on GitHub: your agent
   writes one line down and keeps working; say keep, and it is Memory. The summary is "Persistent Memory for AI agents,
