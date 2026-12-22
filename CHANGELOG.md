@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.7.0 — THE DOOR · THE YES IN THE CHAT
+- **MAGNEMO never stops your agent to ask.** `stage` asks nothing and waits for nothing, on every transport: it returns
+  one line ("Staged. Say keep when you want it kept.") and the agent keeps working. Before, a client that could draw a
+  question (Claude Code) was asked inside `stage`, and the agent's turn stood still until the person answered or two
+  minutes passed.
+- **The question moves to the pause, once, for everything that waits.** A new read-only tool, `pending`, lists the
+  staged notes nobody has answered and the line to say: "N notes staged since you left. keep all / pick / later." The
+  agent says it at the end of its own turn. On `handoff`, a client that can draw a question asks it once for the
+  batch; Keep all ledgers each note on its own line (`elicitation:<client>`, verified). Later, or no answer, blocks
+  nothing and loses nothing. An answer faster than a person can read (under 300 ms) is refused and logged.
+  `keep` with `"all"` keeps the batch from the chat, one ledger line each.
+- **A yes in the chat counts, and the record says how it was given.** Two new tools, `keep` and `drop` (`approve` and
+  `reject` are their other names), on every transport. You say yes in the chat; the agent calls `keep`; the note is
+  Memory, and the agent says so in one line. The agent cannot keep a note on its own authority: the tool is for a yes
+  you gave in your own words. The ledger line carries `door` and `verification`: a terminal yes and a click your client
+  draws are verified; a yes in the chat is `chat-text:<client> · unverified`, because the engine cannot tell your
+  keyboard from the model's tool call.
+- **Weighed lower, capped, and no hold clears by it.** A yes in the chat counts half in the Trust Ledger (`unverified`,
+  0.5). At most 50 notes a day are kept that way (`chat_keeps_per_day` in `_config/magnemo.json`), so words slipped into
+  a conversation cannot empty the queue into Memory. A note Sentinel is holding stays held with its alert; it needs a
+  verified yes. `magnemo yes <id>` on a note kept in the chat makes it verified, the first yes kept on the record
+  (`upgraded`, the other half).
+- **The refusal line retires.** A yes, no or clear asked of the CLI from an agent's shell now says: ask the person in
+  the chat; when they say yes, `keep` carries it; at their own terminal, `magnemo yes <id>`.
+- **Your vault at an address you own.** `magnemo door open` (and its other name, `magnemo serve --http`) serves the tools
+  and the yes over MCP's Streamable HTTP transport, on 127.0.0.1, for an agent that runs somewhere else:
+  Claude Code, Claude Desktop and API connectors. claude.ai custom connectors need OAuth or Anthropic's
+  request-headers beta; OAuth on the door rides 0.7.2. The public address is a tunnel you run
+  (cloudflared or ngrok; `door open` prints the command). No account, no relay, no server of ours. stdio is unchanged.
+- **A key per client.** `magnemo door key new --for <client>` makes one (shown once, kept outside the vault as its hash);
+  every request carries it as `Authorization: Bearer <key>`. No key, a wrong one, a revoked one: 401 and no body.
+  `key revoke`, `key list`, `key resume`. Opening the door and making a key need your terminal, like `magnemo yes`.
+- **The walls.** An `Origin` not on the list is refused (claude.ai and chatgpt.com, plus `door.toml`'s `origins`); a
+  request a tunnel marks as plain http is refused; per key, 60 requests a minute and 30 stages an hour by default
+  (429), and three times over in an hour suspends the key.
+- **The same yes.** A stage through the door is swept by Sentinel before it is written and is signed by the key's name,
+  with `door: <name>` as its source. It asks nothing; at a handoff, a client that can put a question to you is asked
+  once, on the stream it answers on, about what waits. The keyholder's verbs (`yes`, `no`, `clear`, `promote`)
+  are not tools at the door.
+- **What it keeps.** `_ledger/door.log`: the time, the key's name, the verb, the code, the size. Never a note's text or
+  a key. `magnemo door close` ends the door and every key; `magnemo door status` says what is open.
+- `magnemo doctor` names the door as the one listener, and says when it is open.
+- The words: the server's title is "MAGNEMO — Persistent Memory for AI Agents"; the PyPI summary, the registry
+  description and the manifests say "Persistent Memory for AI Agents, in plain local files". The registry entry gains a
+  remote: your door's address and your key's header.
+
 ## 0.6.13 — THE FENCE · THE SAVE POINT
 - **The save point.** `save` joins the agent's tools: the person says "save point: before the migration" and the
   agent saves it, a place in the record and nothing else (a mark, from the chat unverified; `magnemo mark` at the
@@ -107,31 +153,6 @@
   computer." `keep` names its cap: 50 a day by a yes in the chat, counted in the local day of the computer the vault
   is on and reset at its midnight (it was the UTC day before), and the two ways past it: `magnemo yes` at your
   terminal, or the one question your client draws at a pause.
-
-## 0.6.10 — THE EMPTY DESK · THE YES IN THE CHAT
-- **Magnemo never stops your agent to ask.** `stage` asks nothing and waits for nothing, on every transport: it returns
-  one line ("Staged. Say keep when you want it kept.") and the agent keeps working. Before, a client that could draw a
-  question (Claude Code) was asked inside `stage`, and the agent's turn stood still until the person answered or two
-  minutes passed.
-- **The question moves to the pause, once, for everything that waits.** A new read-only tool, `pending`, lists the
-  staged notes nobody has answered and the line to say: "N notes staged since you left. keep all / pick / later." The
-  agent says it at the end of its own turn. On `handoff`, a client that can draw a question asks it once for the
-  batch; Keep all ledgers each note on its own line (`elicitation:<client>`, verified). Later, or no answer, blocks
-  nothing and loses nothing. An answer faster than a person can read (under 300 ms) is refused and logged.
-  `keep` with `"all"` keeps the batch from the chat, one ledger line each.
-- **A yes in the chat counts, and the record says how it was given.** Two new tools, `keep` and `drop` (`approve` and
-  `reject` are their other names), on every transport. You say yes in the chat; the agent calls `keep`; the note is
-  Memory, and the agent says so in one line. The agent cannot keep a note on its own authority: the tool is for a yes
-  you gave in your own words. The ledger line carries `door` and `verification`: a terminal yes and a click your client
-  draws are verified; a yes in the chat is `chat-text:<client> · unverified`, because the engine cannot tell your
-  keyboard from the model's tool call.
-- **Weighed lower, capped, and no hold clears by it.** A yes in the chat counts half in the Trust Ledger (`unverified`,
-  0.5). At most 50 notes a day are kept that way (`chat_keeps_per_day` in `_config/magnemo.json`), so words slipped into
-  a conversation cannot empty the queue into Memory. A note Sentinel is holding stays held with its alert; it needs a
-  verified yes. `magnemo yes <id>` on a note kept in the chat makes it verified, the first yes kept on the record
-  (`upgraded`, the other half).
-- **The refusal line retires.** A yes, no or clear asked of the CLI from an agent's shell now says: ask the person in
-  the chat; when they say yes, `keep` carries it; at their own terminal, `magnemo yes <id>`.
 
 ## 0.6.9 — THE WORTHY YES · A QUOTE IS NOT AN INSTRUCTION
 - **A yes is for Memory.** A report, a sheet, a standup, a watch note or an order dropped through the inbox door by a

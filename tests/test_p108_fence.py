@@ -355,3 +355,20 @@ class TheWordsTheAgentSees(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheDoorOnAStrictVault(unittest.TestCase):
+    """0.7.0: a door key declares no scope; on a strict vault it is served the Charter only and keeps nothing."""
+    def test_the_door_keeps_nothing_and_reads_only_the_charter(self):
+        vp = os.path.join(tempfile.mkdtemp(), "vault")
+        v = Vault(vp); v.init(); set_strict(vp)
+        cabinet.stage_starter_charter(v)
+        from magnemo import door
+        s = door.make_session(vp, "laptop")
+        self.assertTrue(s.strict and s.unscoped)
+        n = s.gov.agent_write(title="step 1", body="Python 3.12.", partition="dev", store="knowledge", author="laptop",
+                              source="door: laptop")
+        self.assertEqual(s.t_keep({"note": n.id}), "Not kept. " + STRICT_LINE.format(id=n.id[-8:]) + ".")
+        self.assertIn(STRICT_UNSCOPED, s.t_bootpack({}))
+        self.assertEqual(json.loads(s.t_retrieve({"query": "python"}))["results"], [])
+        self.assertFalse(v.canonical())

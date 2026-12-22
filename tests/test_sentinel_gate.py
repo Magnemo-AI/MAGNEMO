@@ -91,7 +91,7 @@ class TestTheCliDoor(unittest.TestCase):
 class TestDoctor(unittest.TestCase):
     def test_the_network_line_passes_on_the_package_and_fails_on_a_planted_import(self):
         r = []; doctor.check_network(r)
-        self.assertEqual(r[0]["level"], "ok"); self.assertIn("transport stdio · listener none · outbound modules none", r[0]["detail"])
+        self.assertEqual(r[0]["level"], "ok"); self.assertIn("transport stdio · listener 127.0.0.1 (`magnemo door open`, only while you run it; outside only through a tunnel you start) · outbound modules none", r[0]["detail"])   # P-105: the door is the one listener
         d = tempfile.mkdtemp()
         try:
             open(os.path.join(d, "leak.py"), "w").write("import urllib.request\nfrom socket import create_connection\n")

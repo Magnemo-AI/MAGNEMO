@@ -1,4 +1,4 @@
-# KNOWN LIMITS — open beta (0.6.x)
+# KNOWN LIMITS — open beta (0.7.x)
 
 Honesty is the product. These are the current edges, stated plainly. Every one
 of them is a roadmap item, not a surprise left for you to find.
@@ -84,9 +84,36 @@ of them is a roadmap item, not a surprise left for you to find.
   append-only ledger, but the weights, half-lives, and thresholds are v1 and
   will be tuned. `promote-canon` and `publish` are hard-capped keyholder-only in
   code — that part is doctrine, not a tunable.
-- **MCP over stdio only.** The server speaks stdio to local MCP clients
-  (Claude Code, Claude Desktop, anything that speaks MCP). No HTTP/SSE
-  transport yet.
+- **MCP over stdio, and the door.** The server speaks stdio to local MCP
+  clients. `magnemo door open` (0.7.0) serves the same tools over HTTP on
+  127.0.0.1 for a remote client: Claude Code, Claude Desktop and API
+  connectors. claude.ai custom connectors need OAuth or Anthropic's
+  request-headers beta (OAuth on the door rides 0.7.2). The public address is a
+  tunnel you run. See "The door", below.
+
+## The door (0.7.0)
+- **The door is as safe as the tunnel and the key.** The door binds 127.0.0.1;
+  the public address is the tunnel's (cloudflared or ngrok), and its https is
+  the tunnel's. Anyone who holds a key can read your approved Memory, stage
+  notes, and carry a yes in the chat with `keep`: the engine cannot see the
+  chat, so a key holder can claim a yes you did not give. Each one is ledgered
+  unverified under the key's name, counts half, and stops at the day's cap;
+  none clears a Sentinel hold. Give a key only to a client you would let keep
+  notes.
+- **A key in a client's settings is a secret you guard.** It is shown once and
+  kept here only as its hash. Revoke one with `magnemo door key revoke <name>`;
+  close everything with `magnemo door close`.
+- **The door is open only while your computer is.** It is a process on your
+  machine: when the laptop sleeps or the process ends, the door is closed and
+  the client says it cannot connect. A quick tunnel's address changes each time
+  it starts; paste the new one into the client.
+- **The yes in a hosted client is said in the chat.** A stage through the door
+  asks nothing. At a handoff the door asks the client to ask you once about
+  what waits (MCP elicitation), on the stream it answers on. Where the client
+  does not draw it, you say keep in the chat and `keep`
+  carries it, ledgered unverified.
+- **The door logs who, what and when, never the content.** `_ledger/door.log`
+  has the key's name, the verb, the result code and the size of each request.
 - **Token counts are estimates.** Payload cost telemetry estimates tokens as
   bytes/4 (documented in the code). The seam accepts a real tokenizer later;
   the trend lines are honest, the absolute numbers are approximate.

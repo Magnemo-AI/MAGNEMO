@@ -75,12 +75,12 @@ Five questions, answered from each project's own docs (read Oct 12, 2026, checke
 Their pages: Mem0 [overview](https://docs.mem0.ai/open-source/overview), [platform and open source](https://docs.mem0.ai/platform/platform-vs-oss), [add](https://docs.mem0.ai/core-concepts/memory-operations/add), [history](https://docs.mem0.ai/api-reference/memory/history-memory), [quickstart](https://docs.mem0.ai/open-source/python-quickstart), [delete](https://docs.mem0.ai/core-concepts/memory-operations/delete), [export](https://docs.mem0.ai/platform/features/memory-export) · Zep [concepts](https://help.getzep.com/concepts), [facts](https://help.getzep.com/v3/facts.md), [security](https://help.getzep.com/v3/security-compliance.md), [deleting data](https://help.getzep.com/deleting-data-from-the-graph), [Graphiti](https://github.com/getzep/graphiti) · Letta [MemFS](https://docs.letta.com/concepts/memfs), [memory settings](https://docs.letta.com/configuration/memory), [local mode](https://docs.letta.com/self-hosting) · Basic Memory [README](https://github.com/basicmachines-co/basic-memory), [what it is](https://docs.basicmemory.com/start-here/what-is-basic-memory), [tools](https://docs.basicmemory.com/reference/mcp-tools-reference), [note format](https://docs.basicmemory.com/concepts/knowledge-format), [semantic search](https://docs.basicmemory.com/raw/concepts/semantic-search.md), [suggestions](https://docs.basicmemory.com/raw/cloud/comments-and-suggestions.md), [file history](https://docs.basicmemory.com/raw/cloud/file-history.md). A cell that is wrong or out of date: open an issue and it is fixed.
 
 **Listed on** the [official MCP registry](https://registry.modelcontextprotocol.io/?q=magnemo) (`ai.magnemo/magnemo`) · [PyPI](https://pypi.org/project/magnemo/) · [mcpservers.org](https://mcpservers.org/servers/magnemo-ai/magnemo) · [Glama](https://glama.ai/mcp/servers/Magnemo-AI/magnemo) · [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers).
-**Tested on** every push, on Python 3.9, 3.11 and 3.12: 370 tests, as of Oct 28, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
+**Tested on** every push, on Python 3.9, 3.11 and 3.12: 391 tests, as of Oct 28, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
 
 ## What's new
+- **0.7.0** · Dec 22, 2026 · The door: your vault at an address you own, for an agent that runs somewhere else — Claude Code, Claude Desktop and API connectors. A key per client; your yes in the chat counts, and the record says how it was given.
 - **0.6.11** · Oct 28, 2026 · `magnemo mount` writes the first line in CLAUDE.md, so every new session knows where this project's Memory is. `pending` reads a note nobody has kept yet.
 - **0.6.10** · Oct 26, 2026 · Your agent never stops to ask. Say keep in the chat, and the record says how the yes was given.
-- **0.6.9** · Oct 22, 2026 · A seat's report files itself as a receipt and asks nothing; a yes is for Memory. Sentinel reads a seat's quote as a quote.
 
 Every release: [CHANGELOG.md](CHANGELOG.md).
 
@@ -243,7 +243,7 @@ magnemo no <id> --reason "…"   # reject one — the reason is required; reject
 magnemo review          # the interactive queue, when you want to read first
 magnemo doctor          # python, vault, config, ledger, and the mount — scans the package for network modules too
 ```
-Anything that speaks MCP over stdio mounts the same way. The remote door (ChatGPT and hosted clients) is on its way in 0.7.0.
+Anything that speaks MCP over stdio mounts the same way. For an agent that runs somewhere else, the door, below.
 
 ## How it works
 **The yes is checked: nothing becomes Memory without a yes, and the engine can tell a person's yes from an agent's; a yes in the chat counts, and the record says how it was given.**
@@ -260,6 +260,18 @@ Say yes in the chat and `keep` carries it, ledgered unverified; a click your cli
 | You    | CLI + git (any editor)| review the queue · **promote / reject** · edit anything · own everything |
 
 **Zero dependencies.** Pure Python standard library, 3.11 or newer. Nothing else to install, nothing to trust but this code.
+
+## The door (0.7.0)
+The door is remote MCP for Claude Code, Claude Desktop and API connectors: the same tools and the same yes over HTTP,
+from your own computer. Custom connectors in claude.ai need OAuth or Anthropic's request-headers beta; OAuth on the door
+rides 0.7.2.
+```bash
+magnemo door open                           # on 127.0.0.1; your tunnel gives it a public https address
+magnemo door key new --for claude-code      # one key per client, shown once
+magnemo door close                          # ends the door and every key
+```
+A key per client, in the `Authorization` header; Sentinel before every stage; a yes in the chat carried through it
+is ledgered unverified under the key's name, and no hold clears through it. The whole of it: [docs/DOOR.md](docs/DOOR.md). Its limits: [KNOWN_LIMITS.md](KNOWN_LIMITS.md).
 
 ## The vault
 ```

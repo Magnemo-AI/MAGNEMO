@@ -116,6 +116,25 @@ class TestD3TheUpgrade(Base):
         self.assertEqual(kinds, ["unverified", "upgraded"])                              # half, then the other half
 
 
+class TestThroughTheDoor(unittest.TestCase):
+    def test_keep_through_the_door_is_the_same_yes(self):
+        from magnemo import door as D
+        home = tempfile.mkdtemp(); os.environ["MAGNEMO_HOME"] = home
+        d = tempfile.mkdtemp(); v = Vault(d); v.init()
+        try:
+            s = D.make_session(d, "claude-ai"); s.client = {"name": "claude.ai", "version": "1"}
+            r = s.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stage", "arguments": {
+                "note": NOTE, "provenance": {"source": "drill"}}}})
+            nid = json.loads(r["result"]["content"][0]["text"])["staged"]
+            r = s.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "keep", "arguments": {"note": nid}}})
+            self.assertIn("Kept.", r["result"]["content"][0]["text"])
+            p = [json.loads(l) for l in open(os.path.join(d, "_ledger", "trust_ledger.jsonl")) if '"memory.promote"' in l][-1]
+            self.assertEqual((p["door"], p["verification"]), ("chat-text", "unverified"))
+            self.assertIn("via the door", p["answered_by"])
+            r = s.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "yes", "arguments": {}}})
+            self.assertTrue(r["result"]["isError"])                                       # the keyholder's CLI verbs stay closed at the door
+        finally:
+            os.environ.pop("MAGNEMO_HOME", None); shutil.rmtree(d, ignore_errors=True); shutil.rmtree(home, ignore_errors=True)
 
 class TestTheEmptyDeskWords(unittest.TestCase):
     """P-106 addendum A §4: the words, as the order gives them."""

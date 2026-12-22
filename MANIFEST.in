@@ -12,3 +12,5 @@ include docs/CHEST.md
 include docs/ROOM.md
 include docs/RUN.md
 include docs/GUARD.md
+include docs/DOOR.md
+include SECURITY.md

@@ -1,4 +1,4 @@
-"""Magnemo — the governed memory layer. Reference implementation of the
+"""MAGNEMO — Persistent Memory for AI Agents. Reference implementation of the
 Magnemo Protocol. SVTech Inc. · Silver Valley Technologies.
 """
 

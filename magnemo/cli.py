@@ -1259,6 +1259,61 @@ def cmd_reclass(a):
     print(f"reclassed {len(rows)} · cleared {len(false)} · answered {len(alerts)} alerts · notes before {before}, after {after} · {still} wait for your yes · by {by}")
 
 
+def cmd_door(a):
+    """P-105 · THE DOOR: `magnemo door open|close|status|key new|revoke|list|resume` (and `magnemo serve --http`).
+    Opening the door and minting or resuming a key are a person's (the yes check); closing and revoking are anyone's."""
+    from . import door as _door
+    sub = getattr(a, "sub", "") or "open"
+    v = Vault(a.vault)
+    if not v.exists():
+        print(f"No vault at {a.vault}. Run: magnemo init"); sys.exit(1)
+    try:
+        if sub == "open":
+            by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "open")[:2]
+            _door.open_door(a.vault, port=a.port, by=by)
+        elif sub == "close":
+            out = _door.close_door(a.vault, by=_ran_by())
+            print(("The door is closed" if out["was_open"] else "The door was not open")
+                  + f"; {out['keys_invalidated']} key(s) invalidated. A client needs a new key to come back.")
+        elif sub == "status":
+            st = _door.status(v)
+            print(("OPEN on 127.0.0.1:%s since %s" % (st["port"], st["since"])) if st["open"] else "closed")
+            for name, made, susp in st["keys"]:
+                print(f"  key {name:<20} made {made[:16].replace('T', ' ')}" + ("  SUSPENDED (magnemo door key resume %s)" % name if susp else ""))
+            print(f"  requests today: {st['requests_today']}")
+        elif sub == "key":
+            if a.kverb == "new":
+                by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "key new")[:2]
+                key = _door.key_new(v, a.name, by=by)
+                print(f"The key for {a.name}, shown this once. Put it in the client's settings as the header")
+                print(f"  Authorization: Bearer {key}")
+                print("It is kept here only as its hash. Lose it and make another (magnemo door key revoke, then new).")
+            elif a.kverb == "revoke":
+                _door.key_revoke(v, a.name, by=_ran_by())
+                print(f"Revoked {a.name}: a request with it now gets 401.")
+            elif a.kverb == "resume":
+                by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "key resume")[:2]
+                _door.key_resume(v, a.name, by=by)
+                print(f"{a.name} may come in again.")
+            else:
+                ks = _door.key_list(v)
+                for name, made, susp in ks:
+                    print(f"  {name:<20} made {made[:16].replace('T', ' ')}" + ("  SUSPENDED" if susp else ""))
+                if not ks:
+                    print("No keys. Make one: magnemo door key new --for <client-name>")
+    except _door.DoorError as e:
+        print(str(e)); sys.exit(2)
+
+
+def cmd_serve(a):
+    """`magnemo serve --http`: the door, by its other name (P-105). The stdio server is still `magnemo-mcp`."""
+    if not a.http:
+        print("serve speaks HTTP only: magnemo serve --http (the door). The stdio server is magnemo-mcp; magnemo mount registers it.")
+        sys.exit(2)
+    a.sub = "open"
+    return cmd_door(a)
+
+
 def cmd_clear_all_false(a):
     from . import sentinel as _sentinel, seats as _seats
     g = _gov(a.vault)
@@ -1477,6 +1532,17 @@ def main():
     c = cs.add_parser("tick");     c.add_argument("vault", nargs="?", default=DEF)
     s.set_defaults(f=cmd_chest)
     s = sub.add_parser("mount");   s.add_argument("--from", dest="src", default="", help="restore a vault from a copy (git URL or folder) into an EMPTY vault path first"); s.add_argument("--file", default=".mcp.json", help="MCP config to write (default: .mcp.json)"); s.add_argument("--agent", default="", help="agent name recorded on this mount (default: server default)"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_mount)
+    s = sub.add_parser("door", help="P-105: your vault at an address you own, for a hosted agent (open, close, status, key)"); ds_ = s.add_subparsers(dest="sub", required=True)
+    d_ = ds_.add_parser("open", help="open the door on 127.0.0.1 (a person's act)"); d_.add_argument("--port", type=int, default=None); d_.add_argument("--by", default=""); d_.add_argument("vault", nargs="?", default=DEF)
+    d_ = ds_.add_parser("close", help="the kill switch: end the door and every key"); d_.add_argument("vault", nargs="?", default=DEF)
+    d_ = ds_.add_parser("status"); d_.add_argument("vault", nargs="?", default=DEF)
+    d_ = ds_.add_parser("key"); dk_ = d_.add_subparsers(dest="kverb", required=True)
+    k_ = dk_.add_parser("new", help="a key for one client, shown once (a person's act)"); k_.add_argument("--for", dest="name", required=True); k_.add_argument("--by", default=""); k_.add_argument("vault", nargs="?", default=DEF)
+    k_ = dk_.add_parser("revoke"); k_.add_argument("name"); k_.add_argument("vault", nargs="?", default=DEF)
+    k_ = dk_.add_parser("resume", help="let a suspended key in again (a person's act)"); k_.add_argument("name"); k_.add_argument("--by", default=""); k_.add_argument("vault", nargs="?", default=DEF)
+    k_ = dk_.add_parser("list"); k_.add_argument("vault", nargs="?", default=DEF)
+    s.set_defaults(f=cmd_door)
+    s = sub.add_parser("serve", help="serve --http: the door (P-105)"); s.add_argument("--http", action="store_true"); s.add_argument("--port", type=int, default=None); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_serve)
     s = sub.add_parser("unmount"); s.add_argument("--file", default=".mcp.json", help="MCP config to take magnemo out of (default: .mcp.json)"); s.set_defaults(f=cmd_unmount)
     s = sub.add_parser("doctor");  s.add_argument("--mount", action="append", help="repeatable: a .mcp.json (or its folder) to validate"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_doctor)
 

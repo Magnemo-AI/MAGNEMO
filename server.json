@@ -3,7 +3,7 @@
   "name": "ai.magnemo/magnemo",
   "title": "MAGNEMO",
   "description": "Persistent Memory for AI Agents, in plain local files. No network calls of its own.",
-  "version": "0.6.13",
+  "version": "0.7.0",
   "websiteUrl": "https://magnemo.ai",
   "repository": {
     "url": "https://github.com/magnemo-ai/magnemo",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "magnemo-mcp",
-      "version": "0.6.13",
+      "version": "0.7.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -35,6 +35,26 @@
           "isSecret": false,
           "format": "string",
           "default": "agent"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{door_address}/mcp",
+      "variables": {
+        "door_address": {
+          "description": "Your door's public address: the tunnel's host name from `magnemo door open` (the door serves your own vault from your computer)",
+          "isRequired": true
+        }
+      },
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer and the key from `magnemo door key new --for <client>`",
+          "isRequired": true,
+          "isSecret": true
         }
       ]
     }

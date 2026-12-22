@@ -214,6 +214,8 @@ def run(vault_path: str, mounts: list[str]) -> list[dict]:
         check_chest(results, v)
         check_server(results, v)
     check_network(results)
+    if v is not None:
+        check_door(results, v)
     for m in mounts:
         check_mount(results, m)
     if _LEGACY_SEEN:   # exactly once, however many places still say the old name
@@ -394,7 +396,7 @@ def check_chest(results, v):
 
 OUTBOUND = ("socket", "ssl", "urllib.request", "http.client", "http.server", "socketserver", "requests",
             "httpx", "aiohttp", "websocket", "websockets", "ftplib", "smtplib", "xmlrpc")
-LISTENERS = {}          # a declared listener, by module (P-72's loopback server is declared here when it lands)
+LISTENERS = {"door.py": "127.0.0.1 (`magnemo door open`, only while you run it; outside only through a tunnel you start)"}   # P-105: the door is the one module that opens a socket
 
 
 def network_surface(pkg_dir: str | None = None) -> dict:
@@ -430,7 +432,17 @@ def check_network(results):
     listen = " · ".join(f"listener {v}" for v in LISTENERS.values()) or "listener none"
     _check(results, OK, "network", f"transport stdio · {listen} · outbound modules none "
            f"(a static scan of {s['modules']} modules) · nothing reaches another machine unless you start it by name: "
-           "`chest push` / `mount --from` (git, to a remote you add) and `magnemo run` (the agent CLI you name)")
+           "`chest push` / `mount --from` (git, to a remote you add), `magnemo run` (the agent CLI you name) and "
+           "`magnemo door open` (it answers a client that has a key; it reaches out to no one)")
+
+
+def check_door(results, v):
+    """P-105: say so when the door is open, and what it lets in."""
+    from . import door
+    st = door.status(v)
+    if st["open"]:
+        _check(results, NOTE, "door", f"open on 127.0.0.1:{st['port']} since {st['since']} (pid {st.get('pid')}) · "
+               f"{len(st['keys'])} key(s) · {st['requests_today']} request(s) today · close it: magnemo door close")
 
 
 def check_server(results, v):
