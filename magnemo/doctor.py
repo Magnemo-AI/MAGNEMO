@@ -122,12 +122,14 @@ def check_mount(results, path):
         env = cfg.get("env", {})
         _LEGACY_SEEN.update(legacy_env_in_use(env))
         problems = []
-        if os.path.sep in cmd:
+        soft = []
+        if "${" in cmd:                         # the agent expands it (Claude Code: ${HOME}, ${VAR}); this checker cannot
+            soft.append(f"the command uses a variable this checker cannot expand ({cmd}) — verify in your agent")
+        elif os.path.sep in cmd:
             if not os.path.isfile(cmd):
                 problems.append(f"command missing: {cmd} (renamed folder?) — fix: magnemo mount (writes the path it finds now)")
             elif not os.access(cmd, os.X_OK):
                 problems.append(f"command not executable: {cmd} — fix: magnemo mount")
-        soft = []
         mv = _env("VAULT", "", env)
         if mv and "${" in mv:
             soft.append(f"MAGNEMO_VAULT uses a variable this checker cannot expand ({mv}) — verify in your agent")

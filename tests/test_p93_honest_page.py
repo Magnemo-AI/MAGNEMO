@@ -46,8 +46,11 @@ class TestTheYesIsSaidAsItIs(unittest.TestCase):
 
     def test_the_network_sentence_says_what_doctor_checks_and_names_the_push(self):
         readme = " ".join(read(ROOT, "README.md").split())
-        self.assertIn("The package imports no network module", readme)
-        self.assertIn("the only traffic is `git push` to a backup destination, if you add one", readme)
+        self.assertIn("The package makes no network call of its own (`magnemo doctor` scans it on every run).", readme)
+        self.assertIn("One module listens: `magnemo door open` serves 127.0.0.1, only while you run it.", readme)  # 0.7.1
+        self.assertIn("The only traffic it starts is `git push` to a backup destination, if you add one", readme)
+        self.assertNotIn("imports no network module", readme)          # false since the door (0.7.0) listens
+        self.assertIn('LISTENERS = {"door.py"', read(ROOT, "magnemo", "doctor.py"))   # the one listener the sentence names
         self.assertIn("def network_surface", read(ROOT, "magnemo", "doctor.py"))     # the scan the sentence names
         self.assertIn("def _git_push", read(ROOT, "magnemo", "chest.py"))            # and the push it admits
 

@@ -41,6 +41,12 @@ After the restart, say it: **Look around this folder, tell me what this project 
 Your agent writes one line down and
 keeps working. Say keep, and it is Memory. Then ask what it remembers.
 
+Or as a Claude Code plugin, from MAGNEMO's own marketplace (no key; the vault is `vault/` in the project you open):
+```bash
+claude plugin marketplace add Magnemo-AI/MAGNEMO
+claude plugin install magnemo
+```
+
 ## Works with
 One server, the same in every client. Tested where it says so; the rest follow each client's own docs.
 
@@ -86,8 +92,9 @@ Every release: [CHANGELOG.md](CHANGELOG.md).
 
 **For builders.** MAGNEMO is an MCP server with four verbs — `retrieve`, `stage`,
 `bootpack`, `handoff` — plus `keep`, `drop`, `pending`, and `save` and `rewind`, and a CLI for your side: review, promote, reject.
-It runs on your machine, in plain markdown files you own. The package imports no network
-module (`magnemo doctor` scans for one on every run); the only traffic is `git push` to a
+It runs on your machine, in plain markdown files you own. The package makes no network call
+of its own (`magnemo doctor` scans it on every run). One module listens: `magnemo door open`
+serves 127.0.0.1, only while you run it. The only traffic it starts is `git push` to a
 backup destination, if you add one. Every promotion is recorded with who wrote the entry,
 the name given for the yes, when, and through which gate. Trust is computed from that
 record, never asserted. It mounts beside any memory you already
@@ -263,14 +270,14 @@ Say yes in the chat and `keep` carries it, ledgered unverified; a click your cli
 
 ## The door (0.7.0)
 The door is remote MCP for Claude Code, Claude Desktop and API connectors: the same tools and the same yes over HTTP,
-from your own computer. Custom connectors in claude.ai need OAuth or Anthropic's request-headers beta; OAuth on the door
-rides 0.7.2.
+from your own computer. Custom connectors in claude.ai take the key under Request headers (every plan, Free through
+Enterprise); OAuth on the door rides 0.7.2 — it is what ChatGPT needs.
 ```bash
 magnemo door open                           # on 127.0.0.1; your tunnel gives it a public https address
-magnemo door key new --for claude-code      # one key per client, shown once
+magnemo door key new --for claude-code      # one key per client, shown once (--scope read: a key that only reads)
 magnemo door close                          # ends the door and every key
 ```
-A key per client, in the `Authorization` header; Sentinel before every stage; a yes in the chat carried through it
+A key per client, in the `Authorization` header, with its scope declared when you make it; Sentinel before every stage; a yes in the chat carried through it
 is ledgered unverified under the key's name, and no hold clears through it. The whole of it: [docs/DOOR.md](docs/DOOR.md). Its limits: [KNOWN_LIMITS.md](KNOWN_LIMITS.md).
 
 ## The vault
@@ -288,7 +295,7 @@ status, reviewed_by, supersedes, strength). **Provenance is the file format.**
 
 ## Privacy
 Your Memory lives on your computer, in plain files you can open. No network calls of its own. Add a backup remote and it pushes there, nowhere else.
-The precise version: the package imports no network module, and `magnemo doctor` scans for one every time it runs. If you add a backup destination, the engine runs `git push` to it. The full page: https://magnemo.ai/privacy
+The precise version: the package imports no module that reaches out, and `magnemo doctor` scans for one every time it runs. One module listens: the door (`magnemo door open`) serves 127.0.0.1, only while you run it, and answers a client that has a key; outside your computer only through a tunnel you start. If you add a backup destination, the engine runs `git push` to it. The full page: https://magnemo.ai/privacy
 
 ## Guarantees (Phase 1 — Governed Recall)
 - Through the MCP server, agent writes NEVER reach canonical stores directly — staging only, always.

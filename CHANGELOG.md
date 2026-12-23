@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.1 — A SCOPE PER KEY · THE PLUGIN · THE ONE TRIP, BY ITS SCHEMA
+- **MAGNEMO for Claude Code, from MAGNEMO's own marketplace.** `claude plugin marketplace add Magnemo-AI/MAGNEMO`, then
+  `claude plugin install magnemo`. The plugin mounts `uvx magnemo-mcp==0.7.1` with the vault at `vault/` in the
+  project, no key, and gives the agent `mount`'s first line at each session start. The paste stays the first door.
+- **claude.ai's words, corrected.** 0.7.0 said custom connectors in claude.ai need OAuth or a request-headers beta.
+  Anthropic's pages say Request headers are on every plan, Free through Enterprise: the key goes under Request headers
+  when you add the connector. OAuth on the door rides 0.7.2; it is what ChatGPT needs.
+- **`stage` takes a list.** `stage(notes=[{note, provenance}, …])` sits beside the single form, which is unchanged:
+  many notes in one call, in order, each with its own id, provenance and ledger line. A top-level `provenance` stands in
+  for an item without one. Every item is checked before any is written, so one refused note stages none of the call.
+  Sentinel sweeps each note. No new verb: the tools stay nine.
+- **The words the agent reads are 0.6.13's, unchanged.** Given the list, agents batched their notes on their own.
+- THE ONE TRIP's sentence (0.6.14, kept on its branch as a receipt) is superseded by its own schema (#147).
+- **A scope per door key.** `magnemo door key new --for <name> --scope read|write --partitions <a,b>`. A read key is
+  offered retrieve, bootpack and pending, and a tool that writes is refused before it is looked up, by any of its names.
+  Keys made before 0.7.1 read and stage on every partition, as they did.
+- **Keep and drop hold the scope wall.** A keep, a drop or a keep all touches only notes inside the agent's read scope
+  and write partitions, on every transport; `pending` shows a title or a first line only inside the read scope. Found
+  by an audit for one class of flaw: a client allowed to read that can write. No MAGNEMO key was read-scoped before
+  this release, but an agent with a narrow `MAGNEMO_SCOPE`, and a strict vault's Charter-only door key, could drop a
+  note it could not read.
+- **The README says the network as it is.** No call of its own; one module listens, the door, on 127.0.0.1 and only
+  while you run it.
+- **The tool titles say what is not deleted:** a rewind archives and a drop sets aside.
+- **The door's Origin list is claude.ai's,** as the words say; chatgpt.com and chat.openai.com are off it.
+- **`doctor`** warns on a variable in a `.mcp.json` command (Claude Code expands `${HOME}`; the doctor cannot) instead
+  of failing it.
+
 ## 0.7.0 — THE DOOR · THE YES IN THE CHAT
 - **MAGNEMO never stops your agent to ask.** `stage` asks nothing and waits for nothing, on every transport: it returns
   one line ("Staged. Say keep when you want it kept.") and the agent keeps working. Before, a client that could draw a
@@ -26,8 +54,8 @@
   the chat; when they say yes, `keep` carries it; at their own terminal, `magnemo yes <id>`.
 - **Your vault at an address you own.** `magnemo door open` (and its other name, `magnemo serve --http`) serves the tools
   and the yes over MCP's Streamable HTTP transport, on 127.0.0.1, for an agent that runs somewhere else:
-  Claude Code, Claude Desktop and API connectors. claude.ai custom connectors need OAuth or Anthropic's
-  request-headers beta; OAuth on the door rides 0.7.2. The public address is a tunnel you run
+  Claude Code, Claude Desktop and API connectors; custom connectors in claude.ai take the key under Request headers
+  (0.7.0 said a beta; it is on every plan); OAuth on the door rides 0.7.2. The public address is a tunnel you run
   (cloudflared or ngrok; `door open` prints the command). No account, no relay, no server of ours. stdio is unchanged.
 - **A key per client.** `magnemo door key new --for <client>` makes one (shown once, kept outside the vault as its hash);
   every request carries it as `Authorization: Bearer <key>`. No key, a wrong one, a revoked one: 401 and no body.

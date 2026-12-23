@@ -1278,14 +1278,16 @@ def cmd_door(a):
         elif sub == "status":
             st = _door.status(v)
             print(("OPEN on 127.0.0.1:%s since %s" % (st["port"], st["since"])) if st["open"] else "closed")
+            sc = _door.key_scopes(v)
             for name, made, susp in st["keys"]:
-                print(f"  key {name:<20} made {made[:16].replace('T', ' ')}" + ("  SUSPENDED (magnemo door key resume %s)" % name if susp else ""))
+                print(f"  key {name:<20} made {made[:16].replace('T', ' ')}  {sc.get(name, '')}" + ("  SUSPENDED (magnemo door key resume %s)" % name if susp else ""))
             print(f"  requests today: {st['requests_today']}")
         elif sub == "key":
             if a.kverb == "new":
                 by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "key new")[:2]
-                key = _door.key_new(v, a.name, by=by)
-                print(f"The key for {a.name}, shown this once. Put it in the client's settings as the header")
+                key = _door.key_new(v, a.name, by=by, scope=getattr(a, "scope", "write"), partitions=getattr(a, "partitions", None))
+                print(f"The key for {a.name} ({_door.key_scopes(v)[a.name.strip().lower()]}), shown this once. "
+                      "Put it in the client's settings as the header")
                 print(f"  Authorization: Bearer {key}")
                 print("It is kept here only as its hash. Lose it and make another (magnemo door key revoke, then new).")
             elif a.kverb == "revoke":
@@ -1297,8 +1299,9 @@ def cmd_door(a):
                 print(f"{a.name} may come in again.")
             else:
                 ks = _door.key_list(v)
+                sc = _door.key_scopes(v)
                 for name, made, susp in ks:
-                    print(f"  {name:<20} made {made[:16].replace('T', ' ')}" + ("  SUSPENDED" if susp else ""))
+                    print(f"  {name:<20} made {made[:16].replace('T', ' ')}  {sc.get(name, '')}" + ("  SUSPENDED" if susp else ""))
                 if not ks:
                     print("No keys. Make one: magnemo door key new --for <client-name>")
     except _door.DoorError as e:
@@ -1537,7 +1540,7 @@ def main():
     d_ = ds_.add_parser("close", help="the kill switch: end the door and every key"); d_.add_argument("vault", nargs="?", default=DEF)
     d_ = ds_.add_parser("status"); d_.add_argument("vault", nargs="?", default=DEF)
     d_ = ds_.add_parser("key"); dk_ = d_.add_subparsers(dest="kverb", required=True)
-    k_ = dk_.add_parser("new", help="a key for one client, shown once (a person's act)"); k_.add_argument("--for", dest="name", required=True); k_.add_argument("--by", default=""); k_.add_argument("vault", nargs="?", default=DEF)
+    k_ = dk_.add_parser("new", help="a key for one client, shown once (a person's act)"); k_.add_argument("--for", dest="name", required=True); k_.add_argument("--scope", default="write", choices=["read", "write"], help="read: retrieve, bootpack and pending only; write (default): those and the tools that stage"); k_.add_argument("--partitions", default=None, help="comma-separated partitions (or scope aliases) the key reads and stages in; default: every partition (on a strict vault, the Charter only)"); k_.add_argument("--by", default=""); k_.add_argument("vault", nargs="?", default=DEF)
     k_ = dk_.add_parser("revoke"); k_.add_argument("name"); k_.add_argument("vault", nargs="?", default=DEF)
     k_ = dk_.add_parser("resume", help="let a suspended key in again (a person's act)"); k_.add_argument("name"); k_.add_argument("--by", default=""); k_.add_argument("vault", nargs="?", default=DEF)
     k_ = dk_.add_parser("list"); k_.add_argument("vault", nargs="?", default=DEF)

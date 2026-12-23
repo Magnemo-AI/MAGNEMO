@@ -1,8 +1,8 @@
 # The door (0.7.0)
 
 Your vault, at an address you own, for an agent that runs somewhere else. The door is remote MCP for Claude Code,
-Claude Desktop and API connectors; custom connectors in claude.ai need OAuth or Anthropic's request-headers beta (OAuth
-on the door rides 0.7.2). The same tools and the same yes as the local server. Nothing of ours
+Claude Desktop and API connectors; custom connectors in claude.ai take the key under Request headers (OAuth on the door
+rides 0.7.2 — it is what ChatGPT needs). The same tools and the same yes as the local server. Nothing of ours
 in between: no account, no relay, no server of ours. The vault stays on your computer in plain files; the door is a
 process you start and can end.
 
@@ -19,15 +19,30 @@ request header: `Authorization: Bearer <the key>`.
   claude.ai's (below).
 - **An API connector** (the Messages API's MCP connector): the address as the server's `url`, the key as its
   `authorization_token`.
-- **claude.ai custom connectors** need OAuth or Anthropic's request-headers beta. Where your organization has the beta,
-  the header goes under Request headers when you add the connector; OAuth on the door rides 0.7.2.
+- **claude.ai custom connectors:** Add custom connector, the address, no sign-in, and the key under Request headers
+  (`Authorization: Bearer <the key>`). OAuth on the door rides 0.7.2 — it is what ChatGPT needs.
 
 Opening the door and making a key are yours: they need your terminal, like `magnemo yes`.
+
+## A scope per key (0.7.1)
+A key says what it may do when you make it, and a client cannot change it:
+```bash
+magnemo door key new --for claude-code                                  # reads and stages, every partition
+magnemo door key new --for a-reader --scope read                        # reads only: retrieve, bootpack, pending
+magnemo door key new --for ops-agent --partitions ops --scope write     # reads and stages in ops, nothing else
+```
+- A read key is offered the three tools that read and nothing else. A tool that writes (`stage`, `keep`, `drop`,
+  `handoff`, `save`, `rewind`, or their other names), asked through it, is refused before the tool is looked up, and
+  the refusal is ledgered (`door.scope`).
+- `--partitions` is where the key reads and, if it may write, stages. A keep or a drop needs the note to sit inside
+  the key's partitions; a note outside them is counted, not shown, and not touched.
+- On a strict vault a key with no `--partitions` is served the Charter only and keeps nothing.
+- A key made before 0.7.1 reads and stages on every partition, as it did. `magnemo door key list` says each key's scope.
 
 ## What it lets in
 On every request, in this order:
 1. A request a tunnel marks as plain http (`X-Forwarded-Proto: http`) is refused (403).
-2. An `Origin`, when a browser sends one, must be claude.ai, chatgpt.com, or one you list in `door.toml` (else 403).
+2. An `Origin`, when a browser sends one, must be claude.ai or one you list in `door.toml` (else 403).
 3. No key, a wrong key, a revoked key, a suspended key: 401, and no body.
 4. Rate limits per key (`door.toml`): 60 requests a minute and 30 stages an hour by default. Over: 429. Three times
    over in an hour suspends the key until `magnemo door key resume <name>`.

@@ -102,6 +102,18 @@ class TestDoctor(unittest.TestCase):
         self.assertEqual(len(fails), 1)
         self.assertIn("command missing", fails[0]["detail"])
 
+    def test_mount_with_a_variable_in_the_command_is_a_warning_not_a_fail(self):
+        # Claude Code expands ${HOME} in a .mcp.json command; the doctor cannot, so it says so and does not fail it
+        mf = os.path.join(self.dir, "v.json")
+        with open(mf, "w") as f:
+            json.dump({"mcpServers": {"seat": {
+                "command": "${HOME}/somewhere/bin/magnemo-mcp",
+                "env": {"MAGNEMO_VAULT": self.vault}}}}, f)
+        results = doctor.run(self.vault, [mf])
+        mine = [r for r in results if r["label"].startswith("mount") and "seat" in r["label"]]
+        self.assertEqual([r["level"] for r in mine], [doctor.WARN], mine)
+        self.assertIn("cannot expand (${HOME}/somewhere/bin/magnemo-mcp)", mine[0]["detail"])
+
     def test_mount_with_dead_vault_fails(self):
         mf = os.path.join(self.dir, "m.json")
         with open(mf, "w") as f:

@@ -6,7 +6,7 @@ Nothing is reimplemented; the server is a governed door, not a second brain.
 
 ```
 retrieve(query, scope?, budget?, k?)   read   → search.Index.search
-stage(note, provenance)                WRITE  → governance.agent_write   (the only write verb)
+stage(note, provenance | notes)        WRITE  → governance.agent_write   (the only write verb)
 bootpack(scope?, class?)               read   → bootpack.generate
 handoff(usage, trigger, cut?)          write* → handoff.record           (* telemetry + staged note)
 keep(note)                             the person's yes → governance.promote  (chat-text, unverified)
@@ -136,6 +136,10 @@ The only write verb. Lands in `_staging/` as a **memory candidate**; never touch
          "impact":"money","tags":"pattern","taint":"inbound-email"},
  "provenance":{"source":"run#1847","author":"ops-agent"}}
 ```
+
+The list form (0.7.1): `{"notes":[{"note":{…},"provenance":{…}}, …]}` stages many notes in one call, in order, each
+with its own id, provenance and ledger line; a top-level `provenance` stands in for an item without one. Every item is
+checked before any is written, so one refused item stages none.
 
 Refused before touching disk: missing provenance (**paperless**), blank `source`,
 missing title/body/partition/store, unknown store, partition outside `MAGNEMO_PARTITIONS`.

@@ -75,6 +75,27 @@ def tools_spec(vault=None) -> list:
     partitions and stores; without one, the defaults every vault is born with."""
     P = tuple(vault.partitions) if vault is not None else PARTITIONS
     S = dict(vault.stores) if vault is not None else STORES
+    note_schema = {"type": "object", "properties": {
+        "title": {"type": "string"},
+        "body": {"type": "string"},
+        "partition": {"type": "string", "enum": list(P)},
+        "store": {"type": "string",
+                  "description": "store within the partition: " + "; ".join(
+                      f"{p}: {', '.join(S[p])}" for p in P)},
+        "tags": {"type": "string", "description": "comma-separated"},
+        "supersedes": {"type": "string", "description": "id of the note this replaces"},
+        "impact": {"type": "string",
+                   "enum": ["security", "money", "correctness", "process", "info"],
+                   "description": "declared impact class (consequence). Default: info"},
+        "taint": {"type": "string",
+                  "description": "REQUIRED when content originates from an untrusted source — label it"},
+    }, "required": ["title", "body", "partition", "store"]}
+    prov_schema = {"type": "object", "properties": {
+        "source": {"type": "string",
+                   "description": "run id / audit id / file — where this knowledge came from"},
+        "author": {"type": "string",
+                   "description": "defaults to this server's MAGNEMO_AGENT identity"},
+    }, "required": ["source"]}
     return [
         {
             "name": "retrieve",
@@ -117,28 +138,13 @@ def tools_spec(vault=None) -> list:
                 "it kept.' Ask about what you staged only at a pause (see pending), never mid-work. "
                 "Malformed or paperless (no provenance) notes are refused."),
             "inputSchema": {"type": "object", "properties": {
-                "note": {"type": "object", "properties": {
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "partition": {"type": "string", "enum": list(P)},
-                    "store": {"type": "string",
-                              "description": "store within the partition: " + "; ".join(
-                                  f"{p}: {', '.join(S[p])}" for p in P)},
-                    "tags": {"type": "string", "description": "comma-separated"},
-                    "supersedes": {"type": "string", "description": "id of the note this replaces"},
-                    "impact": {"type": "string",
-                               "enum": ["security", "money", "correctness", "process", "info"],
-                               "description": "declared impact class (consequence). Default: info"},
-                    "taint": {"type": "string",
-                              "description": "REQUIRED when content originates from an untrusted source — label it"},
-                }, "required": ["title", "body", "partition", "store"]},
-                "provenance": {"type": "object", "properties": {
-                    "source": {"type": "string",
-                               "description": "run id / audit id / file — where this knowledge came from"},
-                    "author": {"type": "string",
-                               "description": "defaults to this server's MAGNEMO_AGENT identity"},
-                }, "required": ["source"]},
-            }, "required": ["note", "provenance"]},
+                "note": note_schema,
+                "provenance": prov_schema,
+                "notes": {"type": "array", "description": "many notes in one call, in order: each {note, provenance} "
+                          "(a top-level provenance stands in for an item without one)",
+                          "items": {"type": "object", "properties": {"note": note_schema, "provenance": prov_schema},
+                                    "required": ["note"]}},
+            }},
         },
         {
             "name": "bootpack",
@@ -195,7 +201,7 @@ def tools_spec(vault=None) -> list:
         {
             "name": "drop",
             "title": "Drop a note the person said no to",
-            "annotations": {"title": "Drop a note the person said no to", "readOnlyHint": False,
+            "annotations": {"title": "Drop a note the person said no to (set aside, not deleted)", "readOnlyHint": False,
                             "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
             "description": (
                 "Call drop only when the person has said no to this note in their own words in this conversation. "
@@ -237,7 +243,7 @@ def tools_spec(vault=None) -> list:
         {
             "name": "rewind",
             "title": "Rewind the record to a save, on the person's yes",
-            "annotations": {"title": "Rewind the record to a save, on the person's yes", "readOnlyHint": False,
+            "annotations": {"title": "Rewind to a save on the person's yes (archives, deletes nothing)", "readOnlyHint": False,
                             "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
             "description": (
                 "Call rewind only when the person has asked, in their own words, to go back to a save. The first call "
@@ -412,8 +418,30 @@ class MemoryServer(Server):
 
     # ---------------- stage ----------------
     def t_stage(self, a):
-        note = a.get("note")
-        prov = a.get("provenance")
+        """One note (`note` + `provenance`), or many in one trip (P-110 · THE ONE TRIP): `notes`, each an object with
+        its own `note` and `provenance` (a top-level `provenance` stands in for an item without one). Every item is
+        checked before any is written, so a refusal stages none; then each is staged in order on its own ledger line,
+        with its own id and provenance."""
+        items = a.get("notes")
+        if items is None:
+            return json.dumps(self._stage_one(*self._stage_check(a.get("note"), a.get("provenance"))), indent=1)
+        if not isinstance(items, list) or not items:
+            raise ValueError("REFUSED: 'notes' must be a non-empty list of {note, provenance}")
+        checked = []
+        for k, it in enumerate(items, 1):
+            if not isinstance(it, dict):
+                raise ValueError(f"REFUSED: notes[{k}] must be an object with 'note' and 'provenance'")
+            note = it.get("note") if "note" in it else it
+            prov = it.get("provenance") or a.get("provenance")
+            try:
+                checked.append(self._stage_check(note, prov))
+            except (ValueError, PermissionError) as e:
+                raise type(e)(f"notes[{k}]: {e} (nothing in this call was staged)")
+        out = [self._stage_one(*c) for c in checked]
+        return json.dumps({"staged": [o["staged"] for o in out], "count": len(out), "notes": out,
+                           "say": STAGED_LINE}, indent=1)
+
+    def _stage_check(self, note, prov):
         if not isinstance(note, dict):
             raise ValueError("REFUSED: 'note' must be an object")
         if not isinstance(prov, dict):
@@ -464,6 +492,9 @@ class MemoryServer(Server):
             raise PermissionError(
                 f"DENIED: agent '{self.agent}' may not stage into partition '{part}'. "
                 f"Write partitions: {', '.join(self.write_partitions)}")
+        return note, prov, source, author, claimed, title, body, part, store
+
+    def _stage_one(self, note, prov, source, author, claimed, title, body, part, store):
         impact = note.get("impact") or "info"
         # P-74 · SENTINEL AT THE GATE: the main door is swept like the inbox and the Room.
         from . import sentinel
@@ -496,7 +527,7 @@ class MemoryServer(Server):
             "via": "mcp", "id": n.id, "agent": author, "partition": part, "store": store,
             "salience": n.salience, "dup_of": dup["id"] if dup else "",
             "taint": bool(n.taint)})
-        return json.dumps({
+        return {
             "staged": n.id, "status": n.status,
             "path": f"_staging/{n.id}.md",
             "salience": n.salience, "salience_components": json.loads(n.salience_components or "{}"),
@@ -516,7 +547,7 @@ class MemoryServer(Server):
                         if sv["contact"] else "")
                      + STAGED_LINE),
             "say": STAGED_LINE,
-        }, indent=1)
+        }
 
     # ---------------- P-106 · THE CHAT YES ----------------
     def _staged_note(self, ref: str):
@@ -528,7 +559,20 @@ class MemoryServer(Server):
             raise ValueError(f"no note waiting with the id {ref!r}")
         if len(hits) > 1:
             raise ValueError(f"{ref!r} names {len(hits)} waiting notes; use the full id")
-        return hits[0]
+        n = hits[0]
+        if n.partition not in self.read_scope or n.partition not in self.write_partitions:
+            # 0.7.1 · the read-scope audit (a client allowed to read must not write): a keep or a drop writes a note, so the note
+            # must sit inside this agent's read scope AND its write partitions; outside either, it is not touched
+            try:
+                from . import trust
+                trust.record(self.vault, self.agent, "stage", "denied", by="magnemo.mcp",
+                             reason=f"scope wall: tried to keep or drop a note in '{n.partition}'")
+            except Exception:
+                pass
+            raise PermissionError(f"SCOPE WALL: agent '{self.agent}' may not keep or drop a note in partition "
+                                  f"'{n.partition}'. Read scope: {', '.join(self.read_scope) or '(none)'} · "
+                                  f"write partitions: {', '.join(self.write_partitions) or '(none)'}")
+        return n
 
     def chat_label(self) -> str:
         return "chat-text:" + self.client_label() + " · unverified"
@@ -566,7 +610,7 @@ class MemoryServer(Server):
             return self.read_staged(ref)
         notes = self.waiting()
         free = [n for n in notes if not desk.is_held(n)]
-        shown = [n for n in notes if n.partition in self.read_scope] if self.strict else notes   # a body only inside scope
+        shown = [n for n in notes if n.partition in self.read_scope]   # 0.7.1: a title or a first line only inside scope
         rows = [{"id": n.id, "title": n.title, "author": n.author, "held": desk.is_held(n), "written": desk.local(n.written),
                  **({"contact": n.extra["contact"]} if n.extra.get("contact") else {}),
                  "first_line": next((ln.strip() for ln in n.body.split("\n") if ln.strip()), "")[:160]} for n in shown]
@@ -660,9 +704,11 @@ class MemoryServer(Server):
 
     def keep_all(self) -> str:
         """The person's "keep all": each waiting note kept on its own ledger line; held notes stay held; the cap holds."""
-        notes = self.waiting()
+        allnotes = self.waiting()
+        notes = [n for n in allnotes if n.partition in self.read_scope and n.partition in self.write_partitions]
         if not notes:
-            return "Nothing waits for a keep. 0 waiting · 0 held."
+            return "Nothing waits for a keep. 0 waiting · 0 held." + (
+                " %d wait outside this agent's scope; they are not touched." % len(allnotes) if allnotes else "")
         before = desk.count_line(notes)
         lines, kept = [], 0
         for n in notes:
@@ -677,6 +723,8 @@ class MemoryServer(Server):
             head += " %d still waiting." % (w - kept)
         if h:
             head += " %d held by Sentinel, not kept." % h
+        if len(allnotes) > len(notes):
+            head += " %d outside this agent's scope, not touched." % (len(allnotes) - len(notes))
         return head + "\n" + "\n".join(lines)
 
     def t_drop(self, a):

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "magnemo",
+  "description": "MAGNEMO's own marketplace: the MAGNEMO plugin for Claude Code.",
+  "owner": {
+    "name": "MAGNEMO",
+    "email": "hello@magnemo.ai"
+  },
+  "plugins": [
+    {
+      "name": "magnemo",
+      "description": "Persistent Memory for AI Agents, in plain local files you own. Mounts the MAGNEMO server (uvx magnemo-mcp==0.7.1) with a vault in your project; your agent stages what it learns, and your keep makes it Memory. No key, no account, no network call of its own.",
+      "version": "0.7.1",
+      "author": {
+        "name": "MAGNEMO",
+        "email": "hello@magnemo.ai"
+      },
+      "source": "./plugins/magnemo",
+      "category": "productivity",
+      "homepage": "https://magnemo.ai",
+      "license": "Apache-2.0"
+    }
+  ]
+}

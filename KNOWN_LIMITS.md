@@ -70,6 +70,11 @@ of them is a roadmap item, not a surprise left for you to find.
   `"strict": true` in the vault's config) makes every keep a verified yes at the
   keyholder's terminal and serves an agent with no declared scope nothing but
   the Charter.
+- **A door key's scope is what it was made with.** `--scope read` keys get the
+  three tools that read; `--partitions` walls a key's reads, stages, keeps and
+  drops. A key made before 0.7.1 declared nothing and reads and stages on every
+  partition: make it again to narrow it. A handoff's own note lands in the
+  vault's default partition, whatever the key's partitions.
 - **Local and single-machine.** The vault is plain markdown on one disk.
   Multi-machine continuity works the way git works — you sync the vault
   yourself (git is the tested path). There is no hosted sync service.
@@ -87,8 +92,8 @@ of them is a roadmap item, not a surprise left for you to find.
 - **MCP over stdio, and the door.** The server speaks stdio to local MCP
   clients. `magnemo door open` (0.7.0) serves the same tools over HTTP on
   127.0.0.1 for a remote client: Claude Code, Claude Desktop and API
-  connectors. claude.ai custom connectors need OAuth or Anthropic's
-  request-headers beta (OAuth on the door rides 0.7.2). The public address is a
+  connectors; custom connectors in claude.ai take the key under Request
+  headers (OAuth on the door rides 0.7.2). The public address is a
   tunnel you run. See "The door", below.
 
 ## The door (0.7.0)

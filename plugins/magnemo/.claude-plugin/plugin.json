@@ -1,0 +1,20 @@
+{
+  "name": "magnemo",
+  "version": "0.7.1",
+  "description": "Persistent Memory for AI Agents, in plain local files you own. Mounts the MAGNEMO server (uvx magnemo-mcp==0.7.1) with a vault in your project; your agent stages what it learns, and your keep makes it Memory. No key, no account, no network call of its own.",
+  "author": {
+    "name": "MAGNEMO",
+    "email": "hello@magnemo.ai",
+    "url": "https://magnemo.ai"
+  },
+  "homepage": "https://magnemo.ai",
+  "repository": "https://github.com/Magnemo-AI/MAGNEMO",
+  "license": "Apache-2.0",
+  "keywords": [
+    "memory",
+    "mcp",
+    "agent-memory",
+    "local-first",
+    "markdown"
+  ]
+}

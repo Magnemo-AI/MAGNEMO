@@ -1,7 +1,8 @@
 """magnemo.door — THE DOOR (P-105, 0.7.0): your vault, your address.
 
-The same tools and the same yes over the MCP Streamable HTTP transport, so a hosted agent (a claude.ai
-connector, ChatGPT's developer mode, any remote MCP client) can reach the person's own vault. Nothing of ours in
+The same tools and the same yes over the MCP Streamable HTTP transport, so a remote MCP client (Claude Code,
+Claude Desktop, an API connector; a claude.ai custom connector with the key under Request headers; OAuth rides
+0.7.2) can reach the person's own vault. Nothing of ours in
 between: no account, no relay, no server of ours. The vault stays on the person's computer in plain files; the door
 is a process they start (`magnemo door open`) and can kill (`magnemo door close`).
 
@@ -12,6 +13,10 @@ SECURITY, in the order the door checks it on every request:
 - A key per client, in the header: `Authorization: Bearer <key>`. `magnemo door key new --for <name>` mints one
   (32 random bytes, shown once, kept only as its SHA-256, outside the vault). No key, a wrong key, a revoked or
   suspended key: 401 and no body. Keys never appear in logs, receipts or the vault.
+- A scope per key (0.7.1), declared when it is made: `--scope read` or `--scope write` (the default), and
+  `--partitions <a,b>` (default: every partition; on a strict vault, the Charter only). A read key is offered the three
+  tools that read (retrieve, bootpack, pending) and nothing else; a write tool asked through it, by any of its names,
+  is refused and ledgered before the tool is looked up. A key made before 0.7.1 is a write key on every partition.
 - Rate limits per key (`door.toml`): requests a minute and stages an hour. Over: 429, no body. Three times over in
   an hour suspends the key until `magnemo door key resume <name>`.
 - Sentinel before stage: a stage through the door is the MCP stage, swept in full (secrets, S1–S13) before anything
@@ -33,14 +38,14 @@ DEFAULT_PORT = 7777
 HOST = "127.0.0.1"
 PATH = "/mcp"
 MAX_BODY = 1 << 20
-KNOWN_ORIGINS = ("https://claude.ai", "https://chatgpt.com", "https://chat.openai.com")
+KNOWN_ORIGINS = ("https://claude.ai",)
 KEY_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 KEY_PREFIX = "mgd_"
 STRIKES_TO_SUSPEND = 3
 DEFAULTS = {"port": DEFAULT_PORT, "origins": [], "requests_per_minute": 60, "stages_per_hour": 30, "tunnel": "cloudflared"}
 DOOR_TOML = """# The door (magnemo door open): your vault, at an address you own. Edit, then close and open the door again.
 port = {port}
-# Browser origins allowed besides the hosted clients Magnemo knows (claude.ai, chatgpt.com). A request that sends
+# Browser origins allowed besides the one hosted client Magnemo knows (claude.ai). A request that sends
 # an Origin not on either list is refused.
 origins = []
 # Per key. Over the limit a request is refused (429); three times over in an hour suspends the key
@@ -107,18 +112,53 @@ def _ledger(v: Vault, action: str, verdict: str, actor: str, subject: str, detai
         pass
 
 
-def key_new(v: Vault, name: str, by: str = "") -> str:
-    """Mint a key for one client. Returns the key: shown once, kept only as its hash."""
+SCOPES = ("read", "write")
+READ_TOOLS = ("retrieve", "bootpack", "pending")         # the three tools that write nothing (their readOnlyHint)
+
+
+def _partitions(v: Vault, partitions) -> list | None:
+    """None for every partition; else the declared ones, resolved against this vault (aliases too). Unknown: refused."""
+    if partitions is None or (isinstance(partitions, str) and not partitions.strip()):
+        return None
+    asked = [p.strip() for p in (partitions.split(",") if isinstance(partitions, str) else partitions) if str(p).strip()]
+    got = list(v.resolve_scope(asked))
+    if not got:
+        raise DoorError(f"--partitions {','.join(asked)} names no partition of this vault (its partitions: "
+                        f"{', '.join(v.partitions)})")
+    return got
+
+
+def scope_of(k: dict) -> tuple:
+    """(scope, partitions or None) for a stored key. A key made before 0.7.1 declares nothing: write, every partition."""
+    s = k.get("scope") if k.get("scope") in SCOPES else "write"
+    p = k.get("partitions")
+    return s, (list(p) if isinstance(p, list) and p else None)
+
+
+def scope_line(k: dict, strict: bool = False) -> str:
+    s, p = scope_of(k)
+    where = ", ".join(p) if p else ("the Charter only (a strict vault)" if strict else "every partition")
+    return ("reads only" if s == "read" else "reads and stages") + " · " + where
+
+
+def key_new(v: Vault, name: str, by: str = "", scope: str = "write", partitions=None) -> str:
+    """Mint a key for one client, with its scope declared (0.7.1). Returns the key: shown once, kept only as its hash."""
     name = (name or "").strip().lower()
     if not KEY_NAME.match(name):
-        raise DoorError("a key's name is the client's, in lowercase letters, digits and dashes: --for claude-ai")
+        raise DoorError("a key's name is the client's, in lowercase letters, digits and dashes: --for claude-code")
+    scope = (scope or "write").strip().lower()
+    if scope not in SCOPES:
+        raise DoorError(f"--scope is read or write, not {scope!r}")
+    parts = _partitions(v, partitions)
     keys = load_keys(v.root)
     if name in keys:
         raise DoorError(f"there is already a key named {name}: revoke it first (magnemo door key revoke {name})")
     key = KEY_PREFIX + secrets.token_urlsafe(32)
-    keys[name] = {"hash": _hash(key), "made": now_iso(), "suspended": False, "strikes": []}
+    keys[name] = {"hash": _hash(key), "made": now_iso(), "suspended": False, "strikes": [],
+                  "scope": scope, "partitions": parts}
     _save_keys(v.root, keys)
-    _ledger(v, "door.key", "made", by or "terminal", name, "a key for one client; the key itself is not recorded")
+    _ledger(v, "door.key", "made", by or "terminal", name,
+            "a key for one client (%s); the key itself is not recorded" % scope_line(keys[name]))
     return key
 
 
@@ -142,6 +182,13 @@ def key_resume(v: Vault, name: str, by: str = "") -> None:
 
 def key_list(v: Vault) -> list:
     return [(n, k.get("made", ""), bool(k.get("suspended"))) for n, k in sorted(load_keys(v.root).items())]
+
+
+def key_scopes(v: Vault) -> dict:
+    """Each key's scope, in words, for `door key list` and `door status`."""
+    from .config import is_strict
+    strict = is_strict(v.root)
+    return {n: scope_line(k, strict) for n, k in load_keys(v.root).items()}
 
 
 def key_for(root: str, header: str):
@@ -265,11 +312,17 @@ def make_session(root: str, key: str):
             self.key = key
             self.client, self.client_caps = {}, {}
             self._inbox, self._later, self._asked, self._calling = queue.Queue(), collections.deque(), 0, None
-            self.write_partitions = tuple(self.vault.partitions)
-            from .config import is_strict                # P-108 §1.2: a door key declares no scope; on a strict
-            self.strict = is_strict(root)                # vault it is served the Charter only, and keeps nothing
-            self.unscoped = self.strict
-            self.read_scope = () if self.unscoped else self.vault.resolve_scope(list(self.vault.partitions))
+            from .config import is_strict
+            self.strict = is_strict(root)
+            self.scope, parts = scope_of(load_keys(root).get(key) or {})   # 0.7.1: the scope the key was made with
+            self.writes = self.scope == "write"
+            if parts:                                    # declared partitions: read there, and stage there if a write key
+                self.unscoped = False
+                self.read_scope = tuple(self.vault.resolve_scope(parts))
+            else:                                        # P-108 §1.2: no partitions declared; on a strict vault the
+                self.unscoped = self.strict              # Charter only, and nothing kept
+                self.read_scope = () if self.unscoped else self.vault.resolve_scope(list(self.vault.partitions))
+            self.write_partitions = (tuple(self.read_scope) if parts else tuple(self.vault.partitions)) if self.writes else ()
             self.stream = None                           # the open response stream, while a tool call has one
             self.id = secrets.token_urlsafe(24)
 
@@ -284,9 +337,21 @@ def make_session(root: str, key: str):
         def client_label(self) -> str:
             return super().client_label() + " via the door"
 
+        def tools_spec(self) -> list:
+            spec = super().tools_spec()
+            return spec if self.writes else [t for t in spec if t["name"] in READ_TOOLS]
+
         def handle(self, msg: dict):
             if msg.get("method") == "tools/call":
                 name = ((msg.get("params") or {}).get("name") or "").strip()
+                real = self.TOOL_ALIASES.get(name, name)
+                if not self.writes and real not in READ_TOOLS:   # 0.7.1: the read key's wall, before any lookup
+                    _ledger(self.vault, "door.scope", "refused", key, real[:40] or "(none)",
+                            "a read key asked for a tool that writes; refused before the tool was looked up")
+                    return self._result(msg.get("id"), {"content": [{"type": "text", "text": (
+                        "Refused: this door key reads only (retrieve, bootpack, pending). %s writes. A key that may "
+                        "stage is the person's to make: magnemo door key new --for <name> --scope write" % real)}],
+                        "isError": True})
                 if name in yescheck.VERBS:              # a yes through the door is a client's, never a person's
                     r = yescheck.Refused("door:" + key, "this came through the door, from a client, not a person")
                     yescheck.catch(self.gov, name, "-", key, r)

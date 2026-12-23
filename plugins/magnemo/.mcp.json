@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "magnemo": {
+      "command": "uvx",
+      "args": [
+        "magnemo-mcp==0.7.1"
+      ],
+      "env": {
+        "MAGNEMO_VAULT": "${CLAUDE_PROJECT_DIR}/vault"
+      }
+    }
+  }
+}
