@@ -1,5 +1,10 @@
 # Changelog
 
+## The plugin, 0.7.1.1 — THE SAME SERVER, FROM A LOCK
+- The Claude Code plugin starts `magnemo-mcp` 0.7.1 with `uv run --frozen` from its own `uv.lock` (each package by version
+  and hash) instead of `uvx magnemo-mcp==0.7.1`: the form the plugin directory asks for. It needs Python 3.11 or newer
+  already on the computer; `uvx` would have fetched one. The engine and the packages are 0.7.1, unchanged.
+
 ## 0.7.1 — A SCOPE PER KEY · THE PLUGIN · THE ONE TRIP, BY ITS SCHEMA
 - **MAGNEMO for Claude Code, from MAGNEMO's own marketplace.** `claude plugin marketplace add Magnemo-AI/MAGNEMO`, then
   `claude plugin install magnemo`. The plugin mounts `uvx magnemo-mcp==0.7.1` with the vault at `vault/` in the
