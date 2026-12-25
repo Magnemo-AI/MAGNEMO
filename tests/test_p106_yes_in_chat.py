@@ -141,8 +141,8 @@ class TestTheEmptyDeskWords(unittest.TestCase):
     def test_the_paste_and_the_limits_say_the_agent_never_waits(self):
         readme = open(os.path.join(ROOT, "README.md")).read()
         self.assertIn("Your agent never waits on you. When you want something kept, say keep.", readme.split("```text", 1)[1].split("```", 1)[0])
-        limits = " ".join(open(os.path.join(ROOT, "KNOWN_LIMITS.md")).read().replace("**", "").split())
-        self.assertIn("MAGNEMO never stops your agent to ask. Notes wait in staging until you say keep; a yes in the chat counts, and the record says how it was given.", limits)
+        features = " ".join(readme.replace("**", "").split())          # P-114: a feature, so it is in the README and not among the limits
+        self.assertIn("It never stops your agent to ask. Notes wait in staging until you say keep, or until a rule you can read, change and turn off answers for them; a yes in the chat counts, and the record says how it was given.", features)
         from magnemo import mcp
         self.assertEqual(mcp.STAGED_LINE, "Staged. Say keep when you want it kept.")
         self.assertEqual(mcp.batch_line(10), "10 notes staged since you left. keep all / pick / later.")

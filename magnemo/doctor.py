@@ -215,6 +215,7 @@ def run(vault_path: str, mounts: list[str]) -> list[dict]:
         check_guard(results, v)
         check_chest(results, v)
         check_server(results, v)
+        check_index(results, v)
     check_network(results)
     if v is not None:
         check_door(results, v)
@@ -465,6 +466,37 @@ def check_server(results, v):
     else:
         _check(results, OK, "server", f"last connected {last.get('ts', '?')} · agent {last.get('agent', '?')}"
                + (f" · client {last['client']}" if last.get("client") else ""))
+
+
+def check_index(results, v):
+    """P-113 §2, §5: the index's age, the oldest note, the count per drawer, the rules, and what age never does."""
+    import time
+    from . import indexfile, record, rules
+    x = indexfile.IndexFile(v)
+    try:
+        out = x.sync()
+        rows = x.rows("status IN ('canonical','archived','staged')")
+        synced = x.meta("synced")
+        where = "_index/index.sqlite, %.1f MB" % (os.path.getsize(indexfile.path_of(v)) / 1e6) if x.on_disk else "in memory only: _index/ could not be written"
+    except Exception as e:  # noqa: BLE001
+        _check(results, WARN, "index", f"could not be read: {e} — magnemo doctor --reindex builds it again")
+        return
+    finally:
+        x.close()
+    per = {d: sum(1 for r in rows if r["drawer"] == d and r["status"] == "canonical") for d in record.DRAWERS}
+    old = min((r["day"] for r in rows if r["day"]), default="")
+    _check(results, OK if x.on_disk else WARN, "index", f"{where} · {out['notes']} note files · true to the files as of {synced} · "
+           + " · ".join(f"{d} {n}" for d, n in per.items()) + (f" · oldest note {old}" if old else "") + " · nothing is deleted by time")
+    said = [r for r in rows if r["status"] == "canonical" and r["verb"] == record.UNSAID and not r["id"].startswith("digest-")]
+    if said:
+        _check(results, OK, "record form", f"{len(said)} of {sum(per.values())} kept notes carry no verb (verb: unsaid)")
+    st = rules.state(v)
+    if st["rules"]:
+        _check(results, OK, "rules", " · ".join(ln for _, ln in st["rules"]))
+    elif st["file"]:
+        _check(results, WARN, "rules", rules.rel(v) + ": " + st["why"])
+    else:
+        _check(results, OK, "rules", "none in force: every keep is yours to say, and no trigger runs (magnemo rules start turns the starter rules on)")
 
 
 def report(results) -> bool:

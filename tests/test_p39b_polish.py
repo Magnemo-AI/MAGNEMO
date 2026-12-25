@@ -36,14 +36,14 @@ class Polish(unittest.TestCase):
 
 class TestNoTraceback(Polish):
     def test_stage_with_a_store_the_partition_lacks_names_the_valid_ones(self):
-        rc, out = self.stage(store="notes")
+        rc, out = self.stage(store="journal")
         self.one_line(rc, out)
-        self.assertIn("partition 'ops' has no store 'notes'", out)
-        self.assertIn("knowledge, playbooks, clients, decisions, style", out)
+        self.assertIn("partition 'ops' has no store 'journal'", out)
+        self.assertIn("notes, playbooks, clients, decisions, style", out)
         self.assertEqual(self.v.staged(), [])                                    # refused before anything was written
 
     def test_stage_refused_for_its_store_leaves_no_alert_behind(self):
-        rc, out = self.stage(body=INJECTION, store="notes")
+        rc, out = self.stage(body=INJECTION, store="journal")
         self.one_line(rc, out)
         self.assertEqual(self.v.staged(), [])                                    # Sentinel's notice is not staged for a note that never landed
 
@@ -298,7 +298,7 @@ class TestStageHelp(Polish):
         rc, out = self.cli("stage", "--help", vault=False)
         self.assertEqual(rc, 0)
         self.assertIn("example", out)
-        for flag in ("--partition ops", "--store knowledge", "--source"):
+        for flag in ("--partition ops", "--store notes", "--source"):
             self.assertIn(flag, out)
         # the example, run as printed
         block = out[out.index("  magnemo stage"):out.index("it lands in _staging/")]

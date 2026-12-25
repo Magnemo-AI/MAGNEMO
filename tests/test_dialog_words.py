@@ -24,9 +24,8 @@ class TestTheWords(unittest.TestCase):
     def test_the_action_is_said_in_the_one_sentence(self):
         self.assertIn(SENTENCE, self.top)
         self.assertLess(self.top.index(SENTENCE), self.top.index("## Install in one paste"))   # above the paste: the first screen
-        self.assertTrue(self.readme.split("\n", 1)[1].startswith("**The Memory MCP. Your AI remembers. You keep what matters.**\n\nMAGNEMO is Memory for your AI, kept on your computer in plain files."))   # the founder's lines, Oct 12
+        self.assertTrue(self.readme.split("\n", 1)[1].startswith("**The Memory MCP. Your AI remembers. You keep what matters.**\n\nMemory for your AI agent, kept in plain files on your computer. Saved by your rules; decisions wait for your yes. Every memory shows who wrote it and who approved it.\n"))   # the founder's lines, Oct 12 and Dec 27 (P-114 §5a.5)
         self.assertIn('<img alt="MAGNEMO"', self.readme.split("\n", 1)[0])   # the Mark Law (Oct 24, carried in addendum D): the header is the lockup
-        self.assertIn("nothing becomes Memory until you approve it, and every Memory shows who wrote it and who approved it.", self.top)
         self.assertLess(self.top.index("pip install MAGNEMO"), self.top.index("Set up MAGNEMO in this project:"))   # three lines before the paste
         self.assertIn("## Works with", self.top)
         self.assertIn("Your agent writes one line down and\nkeeps working. Say keep, and it is Memory.", self.top)   # P-106 addendum A: nothing asks mid-work
@@ -44,7 +43,7 @@ class TestTheWords(unittest.TestCase):
 
     def test_the_limit_is_written_down(self):
         limits = " ".join(read("KNOWN_LIMITS.md").split())
-        self.assertIn("It stops a wrong thing from becoming memory without a person; it does not stop a wrong thing from being written.", limits)
+        self.assertIn("It stops a wrong thing from becoming memory without your yes or your rule; it does not stop a wrong thing from being written.", limits)
         self.assertIn("The question at the pause is drawn by your client, not by MAGNEMO.", limits)   # P-106 addendum A
         self.assertIn("under 300 ms", limits)
 

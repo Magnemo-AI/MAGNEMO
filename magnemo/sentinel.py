@@ -244,20 +244,24 @@ def a_door(door: str) -> str:
     return ("an " if door == "MCP" or door[:1].lower() in "aeiou" else "a ") + door
 
 
-def gate(vault, title: str, body: str, *, partition: str, store: str, source: str, door: str) -> dict:
+def gate(vault, title: str, body: str, *, partition: str, store: str, source: str, door: str, quotes=None) -> dict:
     """The stage door's sweep (P-74). Returns {verdict: None|'held'|'tainted', pattern, title, body, taint, alert, contact}.
     A secret: the value never lands — the body is the redaction line (and the title, if it carried the secret).
     An injection: the text lands as written, tainted, and a Sentinel ALERT note is staged beside it.
-    A person's contact (S14): the text lands as written; `contact` is the label line the note and the ledger carry."""
-    kind, pat = sweep_text(title + "\n" + body)
+    A person's contact (S14): the text lands as written; `contact` is the label line the note and the ledger carry.
+    `quotes` (P-113: the exact lines someone said) are swept with the body; when a secret is found they are dropped with it."""
+    said = "\n".join(q if isinstance(q, str) else "%s %s" % (q.get("text", ""), q.get("who", ""))
+                     for q in (quotes if isinstance(quotes, list) else [quotes] if quotes else []) if isinstance(q, (str, dict)))
+    kind, pat = sweep_text(title + "\n" + body + ("\n" + said if said else ""))
     if kind == "secret":
         t = title if sweep_text(title)[0] != "secret" else f"Held by Sentinel — secret-shaped text ({pat})"
         return {"verdict": "held", "pattern": pat, "title": t, "body": REDACTED.format(pat=pat),
-                "taint": f"sentinel:secret:{pat}", "alert": None, "contact": ""}
-    nt, nb = contacts(title), contacts(body)
+                "taint": f"sentinel:secret:{pat}", "alert": None, "contact": "", "quotes": None}
+    more = "\n".join(ln for ln in said.split("\n") if ln and ln not in body)      # a quote the body repeats is counted once
+    nt, nb = contacts(title), contacts(body + ("\n" + more if more else ""))
     label = contact_label({k: nt[k] + nb[k] for k in nt})
     if kind is None:
-        return {"verdict": None, "pattern": None, "title": title, "body": body, "taint": "", "alert": None, "contact": label}
+        return {"verdict": None, "pattern": None, "title": title, "body": body, "taint": "", "alert": None, "contact": label, "quotes": quotes}
     from .vault import Note, now_iso
     taint = f"sentinel:injection:{pat}"
     aid = vault.new_id(f"sentinel alert {door} stage")
@@ -269,5 +273,5 @@ def gate(vault, title: str, body: str, *, partition: str, store: str, source: st
                            "to an agent. A keyholder reads it, then rejects it or clears the taint "
                            "(`magnemo clear <id> --reason …`).")))
     return {"verdict": "tainted", "pattern": pat, "title": title, "body": body, "taint": taint, "alert": aid,
-            "contact": label}
+            "contact": label, "quotes": quotes}
 

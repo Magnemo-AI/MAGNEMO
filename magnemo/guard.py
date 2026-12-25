@@ -60,10 +60,13 @@ def guarded_files(v: Vault) -> list:
     for canonical notes (plus everything under a rendered receipts/ tree)."""
     out = []
     for p in v.partitions:
-        for s in v.stores[p]:
-            d = os.path.join(v.root, p, s)
+        for _, d in v.store_dirs(p):
             if os.path.isdir(d):
                 out += [os.path.join(d, f) for f in os.listdir(d) if f.endswith(".md")]
+    from .rules import path_of as _rules_path
+    rf = _rules_path(v)
+    if os.path.isfile(rf):
+        out.append(rf)                                    # P-113: the rules the person kept
     cfgdir = os.path.join(v.root, "_config")
     if os.path.isdir(cfgdir):
         out += [os.path.join(cfgdir, f) for f in os.listdir(cfgdir) if f.endswith(".json")]   # the vault's own declarations

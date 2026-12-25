@@ -68,3 +68,46 @@ def local_day(ts: str | None = None) -> str:
         return time.strftime("%Y-%m-%d", time.localtime())
     t = _epoch(ts)
     return time.strftime("%Y-%m-%d", time.localtime(t)) if t is not None else str(ts)[:10]
+
+
+def asks(vault, notes: list) -> dict:
+    """P-113 §3 · WHO PRESSES KEEP, over one list of waiting notes: `batch` (one yes at the pause, every line shown),
+    `hand` (a playbook: its own yes, read in full, never in a batch) and `rule` (today's notes, which the person's rules
+    answer at the end of the session: nobody is asked). With no rules in force, today's notes are asked about too."""
+    from . import record, rules
+    from .config import load_config
+    cfg, on = load_config(vault.root), rules.in_force(vault)
+    out = {"batch": [], "hand": [], "rule": []}
+    for n in notes:
+        if is_held(n):
+            continue
+        d = record.drawer_of(cfg, n)
+        if d in ("playbooks", "charter"):
+            out["hand"].append(n)
+        elif on and not rules.beyond_rules(vault, cfg, n):
+            out["rule"].append(n)
+        else:
+            out["batch"].append(n)
+    return out
+
+
+def hand_line(notes: list) -> str:
+    k = len(notes)
+    return "" if not k else ("%d waits for a yes of its own, read in full: %s." % (k, "“%s”" % notes[0].title) if k == 1 else
+                             "%d wait for a yes each, read in full: %s." % (k, ", ".join("“%s”" % n.title for n in notes[:4])
+                                                                           + (" and %d more" % (k - 4) if k > 4 else "")))
+
+
+def rule_line(notes: list) -> str:
+    k = len(notes)
+    return "" if not k else "%d of today's note%s need%s nothing from you: your rules keep or fold %s at the end of the session." % (
+        k, "" if k == 1 else "s", "s" if k == 1 else "", "it" if k == 1 else "them")
+
+
+def reconcile_line(e) -> str:
+    """The last trigger, as a person reads it."""
+    if not e:
+        return ""
+    why = "At the end of a session" if e.get("trigger") == "session-end" else "After twelve hours"
+    return "%s (%s), by your rules: %d kept, %d folded into the day's digest, %d left for you." % (
+        why, local(e.get("ts")), len(e.get("kept") or []), len(e.get("folded") or []), len(e.get("left") or []))

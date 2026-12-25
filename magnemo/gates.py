@@ -49,7 +49,7 @@ def _charter(vault):
 # P-108 §2: the gates every vault's file was written with before 0.6.13, besides canon. In a vault whose own Charter
 # does not speak of a founder (a stranger's), they read as never declared: the map shows only what the vault chose.
 OLD_DEFAULT_GATES = {
-    ("retrieve", "read", "canon only; staged notes invisible until promoted"),
+    ("retrieve", "read", "canon, then the agent's own staged notes, marked; never another agent's"),
     ("staging", "stage", "the only write door; provenance mandatory; keyholders review after"),
     ("main", "merge-code", "self-merge only at effective L2+ under an active grant; one log line per merge"),
     ("gate-code", "merge-code", "the gates do not merge changes to the gates"),

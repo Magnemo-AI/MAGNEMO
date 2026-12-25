@@ -31,7 +31,7 @@ SESSION_VAR = "MAGNEMO_MCP_SESSION"                 # set by the MCP server in i
 ROUTE = "At their own terminal:"                  # P-106 v3: the terminal is the keyholder's spare, never the first word
 CHAT_VERBS = ("yes", "promote", "review", "no", "reject")   # a yes or a no: the person gives it in the chat
 YOURS = {"yes": "yes", "promote": "yes", "review": "yes", "no": "no", "reject": "no", "clear": "clear", "cleartaint": "clear", "reclass": "reclass", "door": "door",
-         "mark": "mark", "rewind": "rewind"}        # P-107 · THE MARK: a milestone is a person's act; P-109: so is a rewind
+         "mark": "mark", "rewind": "rewind", "rules": "yes"}        # P-107 · THE MARK: a milestone is a person's act; P-109: so is a rewind
 VERBS = ("yes", "no", "clear", "promote", "reject", "cleartaint", "review", "reclass")
 # A process IS the server when the program it runs is: `magnemo-mcp`, `python -m magnemo.mcp`, `magnemo serve`, or
 # `python -m magnemo.cli serve`. The words appearing somewhere in another program's arguments (an editor, a shell's -c

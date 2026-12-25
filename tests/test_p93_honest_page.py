@@ -1,6 +1,6 @@
 """P-93 · THE HONEST PAGE — the docs a stranger reads say what the code does, and nothing stronger; and the suite
 runs where a stranger can see it. These tests hold the words, so a claim cannot drift back in."""
-import os, re, unittest
+import os, re, subprocess, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHELF = os.path.join(ROOT, "registry", "public-root")            # the private tree keeps the public root's files here
 if not os.path.isdir(SHELF):
@@ -69,12 +69,18 @@ class TestOneTruthInEveryPlace(unittest.TestCase):
             said -= {"3.9", "3.12"} if name == "README.md" else set()          # the README also names the CI's three Pythons
             self.assertLessEqual(said, {floor}, f"{name} names Python {sorted(said)}; pyproject says {floor}")
 
-    def test_one_client_is_called_tested_and_it_is_the_one_with_a_receipt(self):
+    def test_a_client_is_called_tested_only_with_a_receipt(self):
+        """P-114: the one Works-with line says which clients were run, and the client's own block carries the run's date."""
         readme = read(ROOT, "README.md")
-        tested = re.findall(r"^\*\*([^*]+)\*\* — tested", readme, re.M)
-        self.assertEqual(tested, ["Claude Code"])
-        self.assertIn("**Claude Desktop** — untested end to end here.", readme)
-        self.assertIn("**One client is tested.** Claude Code.", " ".join(read(ROOT, "KNOWN_LIMITS.md").split()))
+        works = re.findall(r"^Tested end to end: (.+?)\. Set up written for: (.+?)\.$", readme, re.M)
+        self.assertEqual(len(works), 1)
+        for client in works[0][0].split(", "):
+            block = readme.split("**%s** — " % client, 1)[1].split("```", 1)[0]
+            self.assertRegex(" ".join(block.split()), r"last run \w+ \d+, 20\d\d: %s [\d.]+, the 0\.\d+\.\d+ server" % client)
+            self.assertIn("**One client is tested end to end.** %s." % client, " ".join(read(ROOT, "KNOWN_LIMITS.md").split()))
+        for client in works[0][1].split(", "):
+            self.assertRegex(readme, r"(?m)^\*\*%s\b[^*]*\*\* — " % re.escape(client))   # each has its block
+
 
     def test_the_paste_is_addressed_to_the_client_mount_writes_for(self):
         readme = " ".join(read(ROOT, "README.md").split())
@@ -88,6 +94,76 @@ class TestOneTruthInEveryPlace(unittest.TestCase):
             text = read(ROOT, name).lower()
             self.assertNotIn("every entry signed", text, name)
             self.assertNotIn("wired together", text, name)
+
+
+VALUE = re.compile(r"your yes|who approved|approver|plain files|nothing deletes|no network call|zero dependencies|rewind|asof|forward link|"
+                   r"change and turn off|choose magnemo when|scope|verified yes|append-only|never served", re.I)
+LIMIT = re.compile(r"untested|not tested|open beta|none of that|open question|before trusting|rough edges|will miss|not yet|does not (?:support|solve)|"
+                   r"cannot (?!keep a note|change it|be undone)|there is no (?:graph|hosted|web)|is young|may evolve", re.I)
+OTHERS = re.compile(r"\b(?:Mem0|Zep|Letta|Basic Memory|Graphiti)\b")
+
+
+def docs():
+    """Every page of the repo a stranger can open from the README, but the file that holds the limits and the changelog."""
+    d = os.path.join(ROOT, "docs")
+    return ["README.md", "SECURITY.md", "llms-install.md"] + [os.path.join("docs", f) for f in sorted(os.listdir(d)) if f.endswith(".md")]
+
+
+class TestTheCase(unittest.TestCase):
+    """P-114 · THE CASE LAW §4: true, and for MAGNEMO. The guard against saying too much has a twin against saying too little."""
+
+    def test_no_page_has_more_limit_lines_than_value_lines(self):
+        for name in ("README.md", os.path.join("docs", "MCP.md"), os.path.join("docs", "DOOR.md")):
+            lines = [ln for ln in read(ROOT, name).splitlines() if ln.strip()]
+            value, limit = sum(1 for ln in lines if VALUE.search(ln)), sum(1 for ln in lines if LIMIT.search(ln))
+            self.assertGreater(value, limit, f"{name}: {value} value lines, {limit} limit lines")
+
+    def test_the_words_that_argued_against_it_are_gone(self):
+        for name in docs():
+            text = read(ROOT, name).lower()
+            for words in ("none of that", "open question", "untested", "before trusting it", "where each of them is ahead"):
+                self.assertNotIn(words, text, f"{name}: {words}")
+
+    def test_a_page_that_names_another_product_says_when_to_choose_this_one(self):
+        for name in docs():
+            text = read(ROOT, name)
+            if OTHERS.search(text):
+                self.assertIn("**Choose MAGNEMO when** you want to decide what your agent keeps, see who wrote and approved every line, and own the files.", text, name)
+
+    def test_the_first_screen_says_what_it_does_when_to_choose_it_and_why(self):
+        top = read(ROOT, "README.md").split("## Install in one paste")[0]
+        for words in ("**Choose MAGNEMO when**", "## Why the yes", "On MAGNEMO's own test"):
+            self.assertIn(words, top)
+        self.assertIsNone(LIMIT.search(top))
+
+    def test_every_number_on_the_first_screen_is_in_the_result_file_it_names(self):
+        readme = read(ROOT, "README.md"); top = readme.split("## Install in one paste")[0]
+        name = re.search(r"\]\([^)]*?(bench/results/[\d.]+\.md)\)", top).group(1); bench = read(ROOT, *name.split("/"))
+        def row(start): return re.search(r"(?m)^\| %s[^|]*\| (.+?) \|$" % re.escape(start), bench).group(1)
+        def said(start): return re.search(r"(?m)^\| %s[^|]*\| (.+?) \|$" % re.escape(start), top).group(1)
+        for ours, theirs in (("The right memory came back first", "recall top-1"), ("Notes nobody had approved", "hallucinated recall"),
+                             ("Memories that name their approver", "provenance: canonical")):
+            self.assertEqual([int(n) for n in re.findall(r"\d+", said(ours))[:2]], [int(n) for n in re.findall(r"\d+", row(theirs))[:2]], ours)
+        self.assertEqual(int(re.search(r"\d+", said("A search, at the median")).group(0)), round(float(row("retrieve, warm p50").split()[0])))
+
+    def test_the_test_count_is_the_count(self):
+        code = "import sys, unittest; print(unittest.TestLoader().discover(sys.argv[1]).countTestCases())"      # in its own process: nothing here is touched
+        out = subprocess.run([sys.executable, "-W", "ignore", "-c", code, os.path.dirname(os.path.abspath(__file__))], cwd=ROOT, capture_output=True, text=True)
+        n = int(out.stdout.split()[-1])
+        self.assertEqual(set(re.findall(r"(\d+) tests\b", read(ROOT, "README.md"))), {str(n)})
+
+    def test_every_limit_says_what_closes_it_and_no_feature_is_among_them(self):
+        limits = read(ROOT, "KNOWN_LIMITS.md")
+        bullets = re.findall(r"(?ms)^- \*\*(.+?)\*\*(.*?)(?=^- \*\*|^## |^An edge|\Z)", limits)
+        self.assertGreater(len(bullets), 15)
+        for lead, body in bullets:
+            text = " ".join((lead + body).split())
+            self.assertRegex(text, r"[Bb]y design|closes? (?:it |that )?in 0\.\d+\.\d+|no release is named yet|as of 0\.\d+\.\d+", lead)
+        for feature in ("never stops your agent", "A save is a place", "unless the vault is strict"):
+            self.assertNotIn(feature, limits)
+        readme = read(ROOT, "README.md")
+        for feature in ("It never stops your agent to ask.", "`rewind` returns to it", "`magnemo init --strict`"):
+            self.assertIn(feature, readme)
 
 
 class TestTheWordsLaw(unittest.TestCase):

@@ -107,8 +107,8 @@ class TestBootPack(unittest.TestCase):
         pack = bootpack.generate(self.v)
         self.assertIn("**Kwik Lube month-end spike**", pack)
         self.assertIn("Volumes spike in the last week of each month.", pack)
-        self.assertIn("(`ops/knowledge/", pack)
-        self.assertIn("### ops/knowledge", pack)
+        self.assertIn("(`ops/notes/", pack)
+        self.assertIn("### notes", pack)
 
     def test_open_threads_staged_count_and_top_salient(self):
         self._seed()

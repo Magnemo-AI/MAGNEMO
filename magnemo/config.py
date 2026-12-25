@@ -52,11 +52,27 @@ DEFAULTS = {
     # vault may declare its own (the boardroom declares doctrine · state ·
     # missions · receipts). `scopes` are read-scope aliases for MAGNEMO_SCOPE.
     "partitions": {
-        "dev":    ["knowledge", "playbooks", "decisions", "debt"],
-        "ops":    ["knowledge", "playbooks", "clients", "decisions", "style"],
+        "dev":    ["notes", "playbooks", "decisions", "debt"],
+        "ops":    ["notes", "playbooks", "clients", "decisions", "style"],
         "shared": ["tickets", "changelog"],
     },
     "scopes": {},
+    # THE FOUR DRAWERS (P-113 §1): every store belongs to one of charter · playbooks · decisions · notes. Keyed by store
+    # name, by partition name, or by "partition/store" (the closest wins); anything not named here is `notes`.
+    "drawers": {
+        "charter": "charter", "playbooks": "playbooks", "decisions": "decisions", "notes": "notes", "knowledge": "notes",
+        "debt": "decisions", "style": "playbooks", "clients": "notes", "tickets": "notes", "changelog": "notes",
+        "doctrine": "charter", "orders": "decisions", "missions": "decisions", "stamps": "decisions", "state": "notes",
+    },
+    # THE INDEX (P-113 §2, §5): what multiplies a word match. Age is a weight, never a presence: nothing ages out, and a
+    # question about a date ignores it. Set hot, warm and cold to 1.0 to flatten it.
+    "index": {
+        "drawer_weights": {"charter": 1.3, "playbooks": 1.2, "decisions": 1.1, "notes": 1.0},
+        "freshness": {"hot_days": 90, "warm_days": 365, "hot": 1.0, "warm": 0.7, "cold": 0.5},
+    },
+    # THE TRIGGERS (P-113 §4): the oldest staged note a rule may answer waits at most this many hours. Runs only where
+    # rules are in force (charter/rules.md).
+    "triggers": {"hours": 12},
     # RENDER-ON-PROMOTE: when a note carries a `render:` path, promotion writes
     # its body to <vault>/<render.root>/<path> and ledgers the PRIOR file hash.
     # Empty root = off. The file on disk is the rendered view of a promoted memory.
@@ -173,6 +189,8 @@ DEFAULTS = {
         "ledger_tail": 10,
         # How many top-salience staged titles the pack lists.
         "top_staged": 5,
+        # The most lines each drawer gets in the digest (P-113 §2); the rest are counted and found by retrieve.
+        "drawer_lines": 40,
     },
 }
 
@@ -243,7 +261,7 @@ STRICT_UNSCOPED = ("This vault is strict: an agent with no declared scope (MAGNE
 # merge-code gates, and publish. Not the default since 0.6.13 (P-108 §2).
 BOARDROOM_GATES = [
     {"name": "retrieve", "class": "read", "state": "open", "keyholder": "scope wall (MAGNEMO_SCOPE)",
-     "note": "canon only; staged notes invisible until promoted"},
+     "note": "canon, then the agent's own staged notes, marked; never another agent's"},
     {"name": "staging", "class": "stage", "state": "open", "keyholder": "partition wall + review queue",
      "note": "the only write door; provenance mandatory; keyholders review after"},
     {"name": "main", "class": "merge-code", "state": "computed", "keyholder": "you",

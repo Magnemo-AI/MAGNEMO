@@ -35,7 +35,7 @@ class StarterCharter(unittest.TestCase):
         self.assertEqual(n.status, "staged")
         self.assertIn("Who your agent is. The first memory it ever reads, in your voice.", n.body)
         self.assertEqual(n.body.count("\n- "), 3)                       # three lines to fill
-        self.assertIn("becomes yours when you say keep", n.body)
+        self.assertIn("becomes yours when you say “keep the charter”", n.body)
         self.assertEqual(v.canonical(), [])                             # never canon
         r2 = self.init()                                                # once: a second init stages nothing
         self.assertNotIn(cabinet.INIT_LINE, r2.stdout)
@@ -46,7 +46,7 @@ class StarterCharter(unittest.TestCase):
         v = Vault(self.vp)
         self.assertEqual(desk.waiting(v), [])
         pack = bootpack.generate(v)
-        self.assertIn("Charter: staged, not yet yours — say keep, or write your own.", pack)
+        self.assertIn("Charter: staged, not yet yours — say “keep the charter”, or write your own.", pack)
         self.assertNotIn("CHARTER NOT YET PROMOTED", pack)
         self.assertNotIn("Who I am, and what I call you", pack.split("## GATES")[0])
         self.assertIn("Review queue: 0 waiting · 0 held", pack)
@@ -97,7 +97,7 @@ class Pending(unittest.TestCase):
         p = json.loads(self.s.t_pending({}))
         self.assertEqual(p["header"], "0 waiting · 0 held")
         self.assertEqual(p["charter"]["line"], cabinet.CHARTER_LINE)
-        self.assertTrue(p["say"].startswith("Your Charter is staged, not yet yours"))
+        self.assertTrue(p["say"].startswith("Your Charter is a blank page"))
         self.s.gov.agent_write(title="step 1", body="Python 3.12.", partition="dev", store="knowledge", author="kit", source="s")
         p = json.loads(self.s.t_pending({}))
         self.assertEqual(p["say"], "1 note staged since you left. keep all / pick / later. " + cabinet.CHARTER_WITH)
@@ -106,7 +106,13 @@ class Pending(unittest.TestCase):
         self.assertIn("kept 1 of the 1 waiting", out)
         self.assertEqual(len(cabinet.charters_waiting(self.s.vault)), 1)  # keep all never keeps a Charter
         cid = cabinet.charters_waiting(self.s.vault)[0].id
-        self.assertTrue(self.s.t_keep({"note": cid[-8:]}).startswith("Kept."))
+        self.assertTrue(self.s.t_keep({"note": cid[-8:], "words": "keep the charter"}).startswith("Not kept."))   # P-113: a blank page
+        mine = self.s.gov.agent_write(title="Charter", body="I am Priya; you are Kit.", partition="ops", store="style", author="kit",
+                                      source="s", tags="charter", supersedes=cid)
+        self.assertTrue(self.s.t_keep({"note": mine.id}).startswith("Not kept."))                                # a bare keep
+        self.assertFalse(cabinet.charter_kept(self.s.vault))
+        self.assertTrue(self.s.t_keep({"note": mine.id, "words": "yes, keep the charter"}).startswith("Kept."))
+        self.assertEqual(self.s.vault.read(cid).status, "archived")
         self.assertTrue(cabinet.charter_kept(self.s.vault))
         self.assertNotIn("charter", json.loads(self.s.t_pending({})))
 

@@ -14,7 +14,8 @@ drop(note, reason?)                    the person's no  → governance.reject   
 pending(note?)                         read   → what waits for the person's keep; with an id, that note's body
 ```
 
-**The agent cannot keep a note on its own authority; it carries your yes, and the record says so.** `keep` is for one
+**The agent cannot keep a note on its own authority; it carries your yes, and the record says so.** Where a rule is in
+force, the rule answers for today's small notes, and the record says that too ([below](#the-index-p-113)). `keep` is for one
 moment: the person has said yes to this note, in their own words, in this conversation. The ledger writes that yes
 `chat-text:<client> · unverified`, because over MCP the engine cannot tell the person's keyboard from the model's
 tool call. It counts half in the Trust Ledger, at most 50 a day are kept this way (`chat_keeps_per_day`; the day is the
@@ -83,9 +84,6 @@ the wait ends, and the handoff completes. A note Sentinel is holding is never pu
 |---|---|---|---|
 | Claude Code, a person at it | 2.1.296, Oct 12 2026 | yes (the dialog was drawn in the chat) | 0.6.8–0.6.9, when the question was asked inside `stage`: the agent staged one note; the person pressed Yes; the note was promoted 9 seconds after it was written. The ledger line: `approved`, actor `founder`, `ran_by: mcp:drill-seat`, `answered_by: elicitation:claude-code 2.1.296`. |
 | Claude Code, run with nobody at it (`claude -p`) | 2.1.296, Oct 12 2026 | yes (form and url) | It let go of the question in 5 ms. MAGNEMO left the note staged. |
-| Claude desktop app | untested | | |
-| Cursor | untested | | |
-| VS Code | untested | | |
 
 A client that cannot draw a question (claude.ai today) gets the line in the `handoff` and `pending` results for the
 agent to say. When the person says yes, `keep` carries it, and the ledger line says `chat-text`, unverified.
@@ -111,13 +109,13 @@ question travels a different way (an input request inside the tool's result); th
 ## The tools
 
 ### `retrieve(query, scope?, budget?, k?)`
-Canonical memory only: `retrieve` does not search staged notes.
+Memory first; the agent's own staged notes come last, marked `staged`. It is never served another agent's.
 Returns a JSON payload, never a raw dump:
 
 ```json
 {"rid":"…","scope":["dev"],"budget":4000,"rendition":"snippet","truncated":false,
  "candidates":3,"served":3,
- "results":[{"pointer":"mn://dev/knowledge/<id>","id":"…","title":"…","score":2.1,
+ "results":[{"pointer":"mn://dev/notes/<id>","id":"…","title":"…","score":2.1,
              "yield":"+2/-0","snippet":"first 240 chars…"}],
  "payload_bytes":812}
 ```
@@ -132,7 +130,9 @@ Returns a JSON payload, never a raw dump:
 The only write verb. Lands in `_staging/` as a **memory candidate**; never touches canon.
 
 ```json
-{"note":{"title":"…","body":"…","partition":"ops","store":"knowledge",
+{"note":{"verb":"decided","title":"Dec 21 — Decided: one highlight colour for the output.","body":"…",
+         "partition":"ops","store":"notes","when":"2026-12-21T09:14:00-07:00",
+         "quotes":[{"text":"teal it is","who":"the person"}],"mark":"voltage",
          "impact":"money","tags":"pattern","taint":"inbound-email"},
  "provenance":{"source":"run#1847","author":"ops-agent"}}
 ```
@@ -176,8 +176,8 @@ Sentinel holds, and the one line to say at a pause: `N notes staged since you le
 `header` is the one count the boot pack and `keep all` also say: `N waiting · M held`. Times are local, with their
 offset (`Oct 27, 10:12 PM −07:00`); the files and the ledger stay UTC.
 With `note` (an id, or its last eight characters), one staged note whole: its body, its provenance (author, source,
-written), labelled `staged · not yet Memory`. This is not `retrieve`, which serves Memory only; it is how a note left for
-later stays within an agent's reach, on every transport. A note Sentinel holds returns its alert and no body.
+written), labelled `staged · not yet Memory`. It is how a note left for later stays within
+an agent's reach, on every transport; `retrieve` also serves an agent its own staged notes, last and marked `staged`. A note Sentinel holds returns its alert and no body.
 A staged Charter (a note titled Charter, with the charter tag) is not counted with the others: `pending` returns it as
 `charter`, and its `say` asks about it in the same one line. After a mark, `since` says what was kept since it and what
 waits.
@@ -195,6 +195,51 @@ unmount` removes it. Claude Desktop reads no project file first: put the same wo
 The boot pack carries it in one sentence under its title. `mount` writes the absolute path of the server it found;
 `doctor` checks that path, and checks only MAGNEMO's own entries; any other server is listed and left unchecked.
 
+## THE INDEX (P-113)
+
+**The record form.** `stage` asks first for a `verb`: `agreed · decided · built · said · quoted · asked · changed · set-aside` (left
+out: the note is accepted and marked `unsaid`). `when` is the time it happened, if not now; `quotes` are exact words and
+whose; `said` is a person's words, and a line credited to a file, a page or no one is `quoted`; `mark: voltage` says a turning point. They are written at stage and never change after the keep. The keep adds
+`yes` (`by-hand`, `by-rule:<rule>`, `batch:<pause>`) and `receipt`, the id of its ledger line.
+
+**Four drawers.** `charter · playbooks · decisions · notes`, in every partition. `notes` and `knowledge` are one store
+under two names: an older vault keeps its `knowledge/` folder, and nothing on disk moves. Other stores belong to a
+drawer by the vault's config (`debt` with decisions, `style` with playbooks, `clients` with notes).
+
+**`_index/index.sqlite`** is built from the files and brought up to date before every read. It holds no second copy of a
+note's text: the text is read from the note's own file. Delete it and the next read
+builds it again (`magnemo doctor --reindex` does it now). It never travels in a backup. A search is scored by the
+words, the drawer and the note's age. Age is a weight in a search and nothing else: nothing is deleted by time.
+
+**A day, whole.** `retrieve(since="2026-09-21", asof="2026-09-21")` returns every note of that day in order, from every
+drawer, says the count, and says what it left out. A day too long for the budget comes in parts (`from`). At the terminal:
+`magnemo day 2026-09-21`.
+
+**An empty search says where it did not look:** `not_searched` names the partitions, the drawers, the dates and how many
+staged notes it withheld.
+
+**Rules.** A rule is a line in the vault's `charter/rules.md`, put in force by the person at the terminal
+(`magnemo rules keep`) or by "keep the rules" in the chat. Four forms:
+- `keep notes in <partition> by rule`
+- `keep said lines by rule` (a note with `verb: said`, the exact words in `quotes`, and a person named in `who`)
+- `keep marked moments by rule`
+- `batch decisions at the pause`
+
+`magnemo init` writes the last three into a new vault and prints them; `magnemo rules` shows them, `magnemo rules off` turns them off, and the
+starter Charter's first lines say so; a strict vault and a
+vault made before 0.7.2 have none until the person starts them (`magnemo rules start`). A rule reaches only today's
+notes. It never keeps a decision, a playbook, the Charter, the rules, a note Sentinel holds or a note that replaces
+another. A note a rule kept says *kept by rule*, and the person's no takes it out again (`drop`).
+
+**What happens to the rest.** With rules in force, today's notes are answered at the end of the agent's session, and any
+note older than twelve hours the next time a server starts or is used. A note no rule keeps is folded into the day's
+digest: one note per partition per day, one line for each. The originals move to the archive whole; a search and the
+day still find them. `rewind` puts them back in staging. Each run is a `reconcile` line in the ledger.
+
+**Who is asked.** Decisions: one yes at the pause for all of them, each shown (`keep all`). A playbook: a yes of its own.
+The Charter and the rules: only when the person names them. A plain "keep" is refused there (`keep`'s `words` carries
+what the person said), and the blank starter Charter is not kept from the chat at all.
+
 ## THE SAVE POINT (P-109)
 
 - `save(name)`: the person says "save point: before the migration"; the agent saves it. A save is a mark (the ledger's `cabinet.mark`), from the chat `chat-text · unverified`; `magnemo mark` at the terminal is the verified one. It changes nothing else.
@@ -206,7 +251,7 @@ The boot pack carries it in one sentence under its title. `mount` writes the abs
 Six verbs for a person to see the record by time. None is a tool: each reads the ledger or writes a receipt, none
 changes what an agent can write (staging stays the only agent write), and none asks mid-work.
 - **The starter Charter.** `magnemo init` stages one note, `Charter`, with three lines to fill; until the person keeps
-  it, the boot pack and `pending` say "Charter: staged, not yet yours — say keep, or write your own", and `keep all`
+  it, the boot pack and `pending` say "Charter: staged, not yet yours — say “keep the charter”, or write your own", and `keep all`
   never keeps it.
 - **`magnemo fold daily|weekly|monthly|quarterly`** writes one receipt note for the period, from the ledger, under
   `receipts/folds/`; a `handoff` writes the daily fold itself once a local day has passed.
@@ -273,7 +318,7 @@ handoff(usage, trigger, cut?)
 | scope walls | `MAGNEMO_SCOPE=dev` never returns ops-only canon; explicit `scope=ops` → `SCOPE WALL` |
 | budgets cap payloads, truncation logged | served ≤ budget; `truncated` in both payload and cost event; clamp at 32 000 logged |
 | free tier | `mcp.py` imports stdlib + package only; no network words anywhere in the chain |
-| least privilege | exactly seven names; dispatch gated to *declared* tools; no eval/exec/shell |
+| least privilege | exactly nine names; dispatch gated to *declared* tools; no eval/exec/shell |
 
 ---
 

@@ -35,8 +35,9 @@ class Server:
         self.vault = Vault(root)
         if not self.vault.exists():
             self.vault.init()
-            from . import cabinet
-            cabinet.stage_starter_charter(self.vault)    # P-107: a vault the server makes gets the starter Charter too
+            from . import cabinet, rules
+            rules.begin(self.vault, True)                # P-113 §3: a vault the server makes starts with the rules too
+            cabinet.stage_starter_charter(self.vault)    # P-107: and with the starter Charter, whose first lines say so
         self.gov = Governance(self.vault)
         self.index = Index(self.vault)
         self.agent = env("AGENT", "agent")
@@ -180,8 +181,12 @@ class Server:
                 self._inbox.put((msg, time.monotonic()))
         self._inbox.put(None)
 
+    def closing(self) -> None:
+        """The client went away: what a server does last."""
+
     def run(self):
         self._inbox = queue.Queue()
+        self._until_told()
         threading.Thread(target=self._read, daemon=True).start()
         while True:
             if self._later:
@@ -199,4 +204,20 @@ class Server:
                 traceback.print_exc(file=sys.stderr)
                 resp = self._error(msg.get("id"), -32603, "internal error")
             if resp is not None:
-                self._send(resp)
+                try:
+                    self._send(resp)
+                except (BrokenPipeError, ValueError):       # the client left before its answer: what is last still runs
+                    break
+        self.closing()
+
+    def _until_told(self):
+        """A client may end the server with a signal instead of closing its side: the loop finishes the message in hand,
+        then does what it does last."""
+        import signal
+        def stop(*_):
+            threading.Thread(target=self._inbox.put, args=(None,), daemon=True).start()
+        for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+            try:
+                signal.signal(getattr(signal, name), stop)
+            except (AttributeError, ValueError, OSError):   # not this platform's, or not the main thread
+                pass

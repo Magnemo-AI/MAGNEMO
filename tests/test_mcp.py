@@ -177,7 +177,7 @@ class TestBindings(unittest.TestCase):
         r = json.loads(text)
         self.assertEqual(r["served"], 1)
         hit = r["results"][0]
-        self.assertTrue(hit["pointer"].startswith("mn://ops/knowledge/"))
+        self.assertTrue(hit["pointer"].startswith("mn://ops/notes/"))
         self.assertIn("snippet", hit)
         self.assertEqual(r["rendition"], "snippet")
         self.assertFalse(r["truncated"])
@@ -185,11 +185,15 @@ class TestBindings(unittest.TestCase):
         with open(os.path.join(self.dir, "_ledger", "retrievals.jsonl")) as f:
             self.assertIn(r["rid"], f.read())                    # retrieval receipt written
 
-    def test_retrieve_excludes_staged(self):
+    def test_retrieve_marks_its_own_staged_and_never_another_agents(self):
         call(self.s, "stage", note=GOOD_NOTE, provenance=GOOD_PROV)
         r = json.loads(call(self.s, "retrieve", query="month-end spike")[0])
+        self.assertEqual([x.get("status") for x in r["results"]], ["staged"])   # P-113 §2: its own, marked
+        self.assertIn("not Memory", r["note"])
+        self.s.agent = "someone-else"
+        r = json.loads(call(self.s, "retrieve", query="month-end spike")[0])
         self.assertEqual(r["served"], 0)
-        self.assertIn("Staged notes are excluded", r["note"])
+        self.assertEqual(r["not_searched"]["staged_withheld"], 1)
 
     def test_retrieve_snippet_is_not_a_raw_dump(self):
         promote(self.v, "Long note", "spike " * 2000, "ops", "knowledge")

@@ -266,27 +266,33 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
         L.extend(scorecard_lines(vault, actor, as_of, cfg, entries))
         L.append("")
 
-    # ---- 4 · CANON DIGEST ----
+    # ---- 4 · CANON DIGEST — top down (P-113 §2): playbooks, the project's decisions, then today's notes ----
     L.append("## CANON DIGEST")
     L.append("")
     if not canon:
         L.append("*(no canonical notes in scope yet)*")
     else:
-        parts = [scope] if scope else list(vault.partitions)
-        for p in parts:
-            for s in vault.stores.get(p, ()):
-                group = sorted([n for n in canon if n.partition == p and n.store == s],
-                               key=lambda n: n.id)
-                if not group:
+        from . import record
+        most = max(1, int(bp.get("drawer_lines") or 40))
+        by = {d: [] for d in record.DRAWERS}
+        for n in canon:
+            by[record.drawer_of(cfg, n)].append(n)
+        for d in record.DRAWERS:
+            group = sorted(by[d], key=lambda n: (record.epoch(record.when_of(n)) or 0, n.id), reverse=True)   # newest first
+            if not group:
+                continue
+            what = {"charter": "charter", "playbooks": "playbooks — how things get done", "decisions": "decisions — what was settled",
+                    "notes": "notes — the latest day first"}[d]
+            L.append(f"### {what}")
+            for n in group[:most]:
+                where = f"{n.partition}/{n.store}/{n.id}.md"
+                if n.taint and n.author != "sentinel":       # P-74: a tainted note is not served to an agent's wake
+                    L.append(f"- *(a tainted note, withheld until a keyholder clears it)* (`{where}`)")
                     continue
-                L.append(f"### {p}/{s}")
-                for n in group:
-                    if n.taint and n.author != "sentinel":   # P-74: a tainted note is not served to an agent's wake
-                        L.append(f"- *(a tainted note, withheld until a keyholder clears it)* (`{p}/{s}/{n.id}.md`)")
-                        continue
-                    L.append(f"- **{n.title}** — {_one_liner(n.body)} "
-                             f"(`{p}/{s}/{n.id}.md`)")
-                L.append("")
+                L.append(f"- **{n.title}** — {_one_liner(n.body)} (`{where}`)")
+            if len(group) > most:
+                L.append(f"- and {len(group) - most} more, older: retrieve finds them, and any day reads back whole (since and asof)")
+            L.append("")
         if L[-1] == "":
             L.pop()
     L.append("")
@@ -304,6 +310,16 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     queue = desk.waiting(vault, scope)                    # P-106 addendum C · ONE COUNT: pending and keep all say the same
     L.append(STAGED_KEPT)
     L.append(f"Review queue: {desk.count_line(queue)}")
+    from . import reconcile, rules
+    st = rules.state(vault)                               # P-113 §3-4: the rules in force, and what the last trigger did
+    if st["rules"]:
+        L.append(f"Rules in force ({rules.rel(vault)}, the person's): " + " · ".join(ln for _, ln in st["rules"])
+                 + ". Today's other notes fold into the day's digest at the end of the session.")
+    elif st["file"] and st["why"].startswith("changed"):
+        L.append(f"{rules.rel(vault)}: " + st["why"] + ".")
+    done = desk.reconcile_line(reconcile.last(vault, entries))
+    if done:
+        L.append(done)
     if cfg.get("strict") is True:                         # P-108 §1.2: the agent says what waits; it never calls keep
         from .config import STRICT_LINE
         L.append(STRICT_LINE.format(id="<id>") + ". Tell the person which notes wait; do not call keep.")

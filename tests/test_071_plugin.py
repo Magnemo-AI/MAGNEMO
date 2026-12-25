@@ -3,10 +3,10 @@ pinned server with a vault in the project, and gives the agent mount's first lin
 import json, os, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from magnemo import __version__
 from magnemo.firstline import FIRST_LINE
 
-PLUGIN = __version__ + ".1"        # the plugin's directory form: the same server, started from a lock
+SERVER = "0.7.1"                  # the engine the plugin is locked to: PyPI's, so it moves after a carry, never before
+PLUGIN = SERVER + ".1"            # the plugin's directory form: the same server, started from a lock
 
 BASE = next((b for b in (ROOT, os.path.join(ROOT, "registry", "public-root"))
              if os.path.exists(os.path.join(b, ".claude-plugin", "marketplace.json"))), None)
@@ -18,13 +18,13 @@ class ThePlugin(unittest.TestCase):
         with open(os.path.join(BASE, *p), encoding="utf-8") as f:
             return f.read()
 
-    def test_the_marketplace_lists_one_plugin_at_this_version(self):
+    def test_the_marketplace_lists_one_plugin_at_the_pinned_version(self):
         m = json.loads(self.load(".claude-plugin", "marketplace.json"))
         self.assertEqual(m["name"], "magnemo")
         self.assertEqual([(p["name"], p["version"], p["source"]) for p in m["plugins"]],
                          [("magnemo", PLUGIN, "./plugins/magnemo")])
 
-    def test_the_server_is_pinned_to_this_version_with_no_key(self):
+    def test_the_server_is_pinned_to_the_pinned_version_with_no_key(self):
         cfg = json.loads(self.load("plugins", "magnemo", ".mcp.json"))["mcpServers"]["magnemo"]
         here = "${CLAUDE_PLUGIN_ROOT}"
         self.assertEqual((cfg["command"], cfg["args"]), ("uv", [
@@ -33,15 +33,15 @@ class ThePlugin(unittest.TestCase):
         self.assertNotIn("env", cfg)
         self.assertEqual(json.loads(self.load("plugins", "magnemo", ".claude-plugin", "plugin.json"))["version"], PLUGIN)
 
-    def test_the_lock_is_pypis_two_packages_at_this_version(self):
+    def test_the_lock_is_pypis_two_packages_at_the_pinned_version(self):
         project = self.load("plugins", "magnemo", "pyproject.toml")
-        self.assertIn('dependencies = ["magnemo-mcp==%s"]' % __version__, project)
+        self.assertIn('dependencies = ["magnemo-mcp==%s"]' % SERVER, project)
         self.assertNotIn("[tool", project)
         self.assertNotIn("[build-system]", project)
         packages = self.load("plugins", "magnemo", "uv.lock").split("[[package]]")[1:]
         fetched = [p for p in packages if 'source = { registry = "https://pypi.org/simple" }' in p]
         self.assertEqual(len(packages) - len(fetched), 1)                      # the plugin itself, virtual
-        self.assertEqual([p.split('"')[1:4:2] for p in fetched], [["magnemo", __version__], ["magnemo-mcp", __version__]])
+        self.assertEqual([p.split('"')[1:4:2] for p in fetched], [["magnemo", SERVER], ["magnemo-mcp", SERVER]])
         for p in fetched:
             self.assertRegex(p, r'-py3-none-any\.whl", hash = "sha256:[0-9a-f]{64}"')
 

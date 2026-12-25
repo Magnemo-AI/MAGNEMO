@@ -293,7 +293,7 @@ class TheMountIsAdditive(unittest.TestCase):
     def test_a_new_empty_folder_gets_the_whole_shape_as_before(self):
         fresh = os.path.join(self.d, "fresh")
         Vault(fresh).init()
-        self.assertTrue(os.path.isdir(os.path.join(fresh, "dev", "knowledge")))
+        self.assertTrue(os.path.isdir(os.path.join(fresh, "dev", "notes")))
         self.assertTrue(os.path.isfile(os.path.join(fresh, "README.md")))
         self.assertNotIn("stores_on_first_keep", load_config(fresh))
 

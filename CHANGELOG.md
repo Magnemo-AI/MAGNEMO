@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.2 — THE INDEX
+- **Four drawers.** Charter · Playbooks · Decisions · Notes, in every partition. `notes` is the new name of `knowledge`; the
+  old word still works everywhere, and nothing on disk moves.
+- **A note is a record.** `stage` asks for a verb first, and takes when it happened, the exact words and whose, and a
+  mark. The keep writes how the yes was given and the id of its receipt. None of it changes after the keep.
+- **An index.** One file under `_index/`, built from the notes and true to them at every read. It keeps no second copy
+  of their text. Delete it and it comes back. No new dependency: it is Python's own SQLite.
+- **A day, whole.** Ask for a date and get every note of it, in order, with its receipt and the count:
+  `retrieve(since, asof)`, or `magnemo day 2026-09-21`.
+- **An empty search says where it did not look**, and an agent finds its own staged notes, last and marked.
+- **Rules.** You can let a rule answer for the day's small notes. A new vault starts with three: `magnemo init`
+  prints them, `magnemo rules` shows them and `magnemo rules off` ends them. A vault you already have starts with none.
+  `said` is a person's words; a line from a file or a page is `quoted`, and no rule keeps it as said. Decisions, playbooks and the Charter never go by rule.
+- **The tray empties.** At the end of a session, and after twelve hours, the day's notes are kept by a rule or folded into
+  one digest. The originals stay in the archive, searchable; `rewind` brings them back.
+- **A plain "keep" never touches the Charter.** You name it, or nothing happens.
+- **Age is a weight in a search, never a reason to delete.** `magnemo doctor` says the oldest note and the count per drawer.
+- **The ledger names the hand.** When an agent opens the door on your word, the line says both.
+- **claude.ai's words, corrected again.** Its dialog says Sign-in method: API key, or Request headers. OAuth on the
+  door rides 0.7.3.
+- Fixed: a line break in a title could write another field into a note's header; a value with `---` in it could cut
+  the header short.
+
 ## The plugin, 0.7.1.1 — THE SAME SERVER, FROM A LOCK
 - The Claude Code plugin starts `magnemo-mcp` 0.7.1 with `uv run --frozen` from its own `uv.lock` (each package by version
   and hash) instead of `uvx magnemo-mcp==0.7.1`: the form the plugin directory asks for. It needs Python 3.11 or newer

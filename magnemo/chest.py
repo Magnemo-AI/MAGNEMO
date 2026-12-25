@@ -143,7 +143,7 @@ def _iter_files(root: str):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS
                              and not (rel_dir == "_index" and d == "chest"))
         for fn in sorted(filenames):
-            if fn == ".DS_Store":
+            if fn == ".DS_Store" or (rel_dir == "_index" and fn.startswith("index.sqlite")):   # the index is derived: it never leaves
                 continue
             yield (rel_dir + "/" + fn) if rel_dir else fn
 
@@ -359,7 +359,7 @@ def _ensure_git(root: str, dest: dict) -> str:
         _git(root, gd, "config", "user.email", "chest@magnemo.local")
         _git(root, gd, "symbolic-ref", "HEAD", f"refs/heads/{dest.get('branch', 'main')}")
         with open(os.path.join(gd, "info", "exclude"), "a", encoding="utf-8") as f:
-            f.write("_index/chest/\n.git/\n.DS_Store\n")
+            f.write("_index/chest/\n_index/index.sqlite*\n.git/\n.DS_Store\n")
     r = _git(root, gd, "remote", "get-url", "chest", check=False)
     if r.returncode != 0:
         _git(root, gd, "remote", "add", "chest", dest["target"])
@@ -872,7 +872,7 @@ def restore(src: str, vault_root: str) -> dict:
             shutil.move(tmp_git, final)
             tmp_git = None
             with open(os.path.join(final, "info", "exclude"), "a", encoding="utf-8") as f:
-                f.write("_index/chest/\n.git/\n.DS_Store\n")
+                f.write("_index/chest/\n_index/index.sqlite*\n.git/\n.DS_Store\n")
             r = _git(vault_root, final, "remote", "get-url", "chest", check=False)
             if r.returncode != 0:
                 _git(vault_root, final, "remote", "add", "chest", src)

@@ -33,6 +33,7 @@ from . import desk
 PERIODS = ("daily", "weekly", "monthly", "quarterly")
 FOLD_CLASS = "cabinet.fold"
 MARK_CLASS = "cabinet.mark"
+RECONCILE_CLASS = "reconcile"       # P-113 · THE TRIGGERS: rule keeps and the day's digest, one line per trigger
 REWIND_CLASS = "cabinet.rewind"     # P-109 · THE SAVE POINT: a rewind (verdict rewound) and its undo (verdict undone)
 INDEX_FILE = "INDEX.md"
 FOLDS_DIR = os.path.join("receipts", "folds")
@@ -48,13 +49,16 @@ CHARTER_BODY = (
     "- What this project is for: \n"
     "- How I want you to work: \n"
     "\n"
-    "This Charter becomes yours when you say keep. Until then it is a draft your agent reads, never Memory.")
-CHARTER_LINE = "Charter: staged, not yet yours — say keep, or write your own"
-CHARTER_ASK = ("Your Charter is staged, not yet yours: say keep, or tell me who you are, what this project is for and "
-               "how I should work, and I'll write it in your words.")
-CHARTER_WITH = "Your Charter waits on its own: say keep, or tell me who you are, what this is for and how I should work."
-NEW_CHARTER_LINE = "A new Charter is staged, not yet yours — say keep to make it yours, or keep the one you have"
-INIT_LINE = "Your vault is made. One note waits for you: the Charter — who your agent is. Say keep when it reads like you."
+    "This Charter becomes yours when you say \u201ckeep the charter\u201d. Until then it is a draft your agent reads, never Memory.")
+CHARTER_RULES = ("Some of the day's notes are kept under rules you can read: `magnemo rules` shows them, and `magnemo rules off` ends\n"
+                 "them. Decisions wait for your yes.\n")
+CHARTER_LINE = "Charter: staged, not yet yours — say “keep the charter”, or write your own"
+CHARTER_ASK = ("Your Charter is a blank page: tell me who you are, what this project is for and how I should work, and I'll "
+               "write it in your words. It is yours when you have read it and say “keep the charter”.")
+CHARTER_READY = "Your Charter is written and waits for you: read it, and say “keep the charter” when it reads like you."
+CHARTER_WITH = "Your Charter waits on its own: tell me who you are, what this is for and how I should work."
+NEW_CHARTER_LINE = "A new Charter is staged, not yet yours — say “keep the charter” to make it yours, or keep the one you have"
+INIT_LINE = "Your vault is made. One note waits for you: the Charter — who your agent is. Say “keep the charter” when it reads like you."
 
 
 def _charter_tag(vault: Vault) -> str:
@@ -71,6 +75,13 @@ def is_charter(vault: Vault, n: Note, tag: str | None = None) -> bool:
     return (tag or _charter_tag(vault)) in _tags(n) and (n.title or "").strip().lower().startswith("charter")
 
 
+def charter_blank(n: Note) -> bool:
+    """The starter Charter with none of its three lines filled in: nobody's Charter yet."""
+    asks = [ln.strip() for ln in CHARTER_BODY.splitlines() if ln.startswith("- ")]
+    have = [ln.strip() for ln in (n.body or "").splitlines()]
+    return all(a in have for a in asks)
+
+
 def charters_waiting(vault: Vault) -> list:
     """Charter drafts staged and not yet kept (the starter, or one the agent wrote in the person's words)."""
     tag = _charter_tag(vault)
@@ -83,6 +94,13 @@ def charter_kept(vault: Vault) -> bool:
     return any(tag in _tags(n) for n in vault.canonical())
 
 
+def starter_body(vault: Vault) -> str:
+    """The starter Charter. Where the starter rules are in force, its first lines say so."""
+    from . import rules
+    first, rest = CHARTER_BODY.split("\n", 1)
+    return first + "\n" + (CHARTER_RULES if rules.in_force(vault) else "") + rest
+
+
 def stage_starter_charter(vault: Vault):
     """Stage the starter Charter once: only when the vault has no Charter at all, kept or staged. Returns the note,
     or None when one is already there. Nothing is fabricated as canon: it is staged, and it says so."""
@@ -91,7 +109,7 @@ def stage_starter_charter(vault: Vault):
     from .governance import Governance
     part, store = vault.default_target(("ops", "style")) if "ops" in vault.partitions else vault.default_target()
     return Governance(vault).agent_write(
-        title=CHARTER_TITLE, body=CHARTER_BODY, partition=part, store=store, author="magnemo",
+        title=CHARTER_TITLE, body=starter_body(vault), partition=part, store=store, author="magnemo",
         source="magnemo init: the starter Charter", tags=_charter_tag(vault) + ",starter", impact="process")
 
 
@@ -152,8 +170,7 @@ def _all_notes(vault: Vault) -> list:
     """Every note file the vault holds, wherever it lives (staging and every store), any status."""
     out = list(vault.staged())
     for p in vault.partitions:
-        for s in vault.stores.get(p, ()):
-            d = os.path.join(vault.root, p, s)
+        for _, d in vault.store_dirs(p):
             if not os.path.isdir(d):
                 continue
             for f in sorted(os.listdir(d)):
@@ -175,6 +192,9 @@ def waiting_at(vault: Vault, end: float, entries: list) -> tuple:
             t = desk._epoch(e.get("ts"))
             if t is not None:
                 decided.setdefault(e.get("subject"), t)
+        elif e.get("action_class") == RECONCILE_CLASS and desk._epoch(e.get("ts")) is not None:
+            for nid in e.get("folded") or []:
+                decided.setdefault(nid, desk._epoch(e.get("ts")))
     ctag = _charter_tag(vault)
     w = h = 0
     seen = set()
@@ -215,6 +235,7 @@ def gather(vault: Vault, period: str, day: _dt.date | None = None, now: float | 
     marks = [e for e in inside if e.get("action_class") == MARK_CLASS]
     rws = [e for e in inside if e.get("action_class") == REWIND_CLASS]
     trust = [e for e in inside if e.get("action_class") == "trust.event"]
+    folded = [i for e in inside if e.get("action_class") == RECONCILE_CLASS for i in e.get("folded") or []]
     from . import handoff as _handoff
     bounds = [e for e in _handoff.entries(vault) if _in(e.get("ts"), start, end)]
     complete = now >= end
@@ -239,7 +260,7 @@ def gather(vault: Vault, period: str, day: _dt.date | None = None, now: float | 
     return {"period": period, "id": P["id"], "label": P["label"], "start": start, "end": end, "complete": complete,
             "kept": [(e.get("subject"), _title(vault, e.get("subject")), e.get("verification", "")) for e in kept],
             "dropped": [(e.get("subject"), _title(vault, e.get("subject"))) for e in dropped],
-            "waiting": w, "held": h, "handoffs": bounds,
+            "folded": len(folded), "waiting": w, "held": h, "handoffs": bounds,
             "marks": [(e.get("subject"), e.get("ts")) for e in marks], "trust": kinds, "partitions": parts,
             "rewinds": [(e.get("verdict"), e.get("subject"), e.get("ts"), len(e.get("rewound") or [])) for e in rws]}
 
@@ -252,9 +273,12 @@ def render(g: dict) -> str:
     """The fold's body, in plain words."""
     L = [f"The {g['period']} fold for {g['label']}, from the ledger. Local time.", ""]
     k = g["kept"]
-    chat = sum(1 for x in k if x[2] == "unverified")
-    L.append(f"- Kept: {len(k)}" + (f" ({chat} by a yes in the chat)" if chat else "")
+    chat, rule = sum(1 for x in k if x[2] == "unverified"), sum(1 for x in k if x[2] == "by-rule")
+    how = ", ".join(w for w in (f"{chat} by a yes in the chat" if chat else "", f"{rule} by your rules" if rule else "") if w)
+    L.append(f"- Kept: {len(k)}" + (f" ({how})" if how else "")
              + (" — " + _quote([x[1] for x in k]) if k else ""))
+    if g.get("folded"):
+        L.append(f"- Folded into a day's digest: {g['folded']} (each one whole in the archive)")
     d = g["dropped"]
     L.append(f"- Dropped: {len(d)}" + (" — " + _quote([x[1] for x in d]) if d else ""))
     when = "at the end of the period" if g["complete"] else "now"
@@ -554,7 +578,7 @@ def render_index(vault: Vault, scope: str | None = None, per_month: int = 15) ->
             row(ym).setdefault("rewinds", []).append(("back to " if e.get("verdict") == "rewound" else "undone: ")
                                                      + "\u201c%s\u201d" % e.get("subject"))
     for n in notes.values():                          # kept before the ledger kept the yes (a seeded vault): its review date
-        if n.status in ("canonical", "archived") and n.id not in seen_kept and _month(n.reviewed_at or n.written):
+        if n.status in ("canonical", "archived") and n.id not in seen_kept and not n.extra.get("folded_into") and _month(n.reviewed_at or n.written):
             row(_month(n.reviewed_at or n.written))["kept"].append(n.title)
     for e in bounds:
         if _month(e.get("ts")):
@@ -737,6 +761,14 @@ def canon_at(vault: Vault, at: float, upto: int | None = None) -> list:
             t = desk._epoch(e.get("ts"))
             if t is not None and t <= at and e.get("subject") in notes:
                 kept.setdefault(e["subject"], (t, e.get("ts"), e.get("actor", "")))
+        elif e.get("action_class") == RECONCILE_CLASS:    # P-113: folded into its day's digest, whole behind it
+            t = desk._epoch(e.get("ts"))
+            for nid in e.get("folded") or []:
+                if t is not None and t <= at and nid in notes:
+                    kept[nid] = (t, e.get("ts"), "by-rule:digest")
+    for e in TrustLedger(vault).entries():
+        if e.get("action_class") == RECONCILE_CLASS:
+            ledgered |= set(e.get("folded") or [])
     for n in notes.values():
         if n.status in ("canonical", "archived") and n.id not in ledgered:
             ts = n.reviewed_at or n.written
@@ -754,12 +786,15 @@ def canon_at(vault: Vault, at: float, upto: int | None = None) -> list:
             continue
         if e.get("verdict") == "rewound":
             rewinds[e.get("rid")] = e
-            gone |= set(e.get("rewound") or [])
+            gone |= set(e.get("rewound") or []) | set(e.get("unfolded") or [])
             gone -= set(e.get("restored") or [])
         elif e.get("verdict") == "undone" and e.get("rid") in rewinds:
             r = rewinds[e["rid"]]
-            gone -= set(r.get("rewound") or [])
+            gone -= set(r.get("rewound") or []) | set(r.get("unfolded") or [])
             gone |= set(r.get("restored") or [])
+    for e in entries:                                 # P-113 §3: a rule's keep the person struck
+        if e.get("action_class") == "memory.strike" and (desk._epoch(e.get("ts")) or 0) <= at:
+            gone.add(e.get("subject"))
     out = [(notes[i], ts, by) for i, (t, ts, by) in kept.items() if i not in gone]
     return sorted(out, key=lambda x: (desk._epoch(x[1]) or 0, x[0].id))
 
@@ -833,23 +868,40 @@ def record_at(vault: Vault, asof: str = "", since: str = "", query: str = "") ->
     kept from `since` on (a date or a save). [(note, kept_ts, body_as_of)], newest first. Read-only."""
     entries = TrustLedger(vault).entries()
     at = moment(vault, asof) if (asof or "").strip() else time.time()
-    rows = canon_at(vault, at, upto=save_index(vault, asof, entries) if (asof or "").strip() else None)
+    upto = save_index(vault, asof, entries) if (asof or "").strip() else None
+    rows = canon_at(vault, at, upto=upto)
     if (since or "").strip():
         i = save_index(vault, since, entries)
         if i is not None:                             # a save: what was kept after its line, in the ledger's order
             later = {e.get("subject") for e in entries[i + 1:] if e.get("action_class") == "memory.promote"}
+            later |= {x for e in entries[i + 1:] if e.get("action_class") == RECONCILE_CLASS for x in e.get("folded") or []}
             rows = [r for r in rows if r[0].id in later]
         else:
             frm = moment(vault, since, start=True)
             rows = [r for r in rows if max(desk._epoch(r[0].written) or 0, desk._epoch(r[1]) or 0) >= frm]
     words = [w.lower() for w in re.findall(r"\w+", query or "") if len(w) > 2]
-    out = [(n, ts, body_as_of(n.body, at)) for n, ts, _ in rows]
+    out = [(n, ts, body_as_of(digest_as_of(vault, n, at, entries, upto) if n.id.startswith("digest-") else n.body, at)) for n, ts, _ in rows]
     if words:
         scored = [(sum((n.title + " " + b).lower().count(w) for w in words), n, ts, b) for n, ts, b in out]
         out = [(n, ts, b) for sc, n, ts, b in sorted(scored, key=lambda x: -x[0]) if sc > 0] or out
     else:
         out.sort(key=lambda x: -(desk._epoch(x[1]) or 0))
     return out
+
+
+def digest_as_of(vault: Vault, n: Note, at: float, entries: list, upto: int | None = None) -> str:
+    """A day's digest grows at each trigger; its body at a moment is the bytes the next trigger set aside."""
+    for i, e in enumerate(entries):
+        if e.get("action_class") != RECONCILE_CLASS or ((i <= upto) if upto is not None else (desk._epoch(e.get("ts")) or 0) <= at):
+            continue
+        for d in e.get("digests") or []:
+            if d.get("id") == n.id and d.get("prior"):
+                try:
+                    with open(os.path.join(vault.root, d["prior"]), encoding="utf-8") as f:
+                        return Note.from_markdown(f.read()).body
+                except (OSError, ValueError):
+                    return n.body
+    return n.body
 
 
 def _copy_bytes(vault: Vault, rid: str, note_id: str) -> str:
@@ -878,6 +930,13 @@ def _set(vault: Vault, n: Note, status: str, line: str) -> None:
     n.status = status
     n.body = n.body.rstrip() + "\n\n" + line
     vault._place_canonical(n)
+
+
+def _unlink(vault: Vault, path: str) -> None:
+    """Take away one file whose bytes are already kept elsewhere (a note going back to staging)."""
+    from . import guard
+    with guard.writable(vault.root, path):
+        os.remove(path)
 
 
 def last_rewind(vault: Vault, entries: list | None = None):
@@ -931,13 +990,45 @@ def rewind(vault: Vault, name: str, by: str, ran_by: str = "terminal", answered_
                                      if not ln.startswith("> superseded by [[%s]]" % n.id)).rstrip()
                 vault._place_canonical(old)
                 restored.append(old.id)
+    # P-113 §4: what a trigger folded after the save goes back to staging, for a hand to answer; a digest that was there at
+    # the save reads as it did then
+    unfolded, reread = [], set()
+    for e in entries[at + 1:]:
+        if e.get("action_class") != RECONCILE_CLASS:
+            continue
+        for d in e.get("digests") or []:
+            if d.get("prior") and d["id"] not in reread and d["id"] not in after and vault.find(d["id"]):
+                kept_bytes.setdefault(d["id"], _copy_bytes(vault, rid, d["id"]))
+                from . import guard
+                with open(os.path.join(vault.root, d["prior"]), "rb") as f:
+                    data = f.read()
+                p = vault.find(d["id"])
+                with guard.writable(vault.root, p), open(p, "wb") as g:
+                    g.write(data)
+            reread.add(d["id"])
+        for nid in e.get("folded") or []:
+            p = vault.find(nid)
+            n = vault.read(nid) if p else None
+            if n is None or n.status != "archived" or not n.extra.get("folded_into"):
+                continue
+            kept_bytes[nid] = _copy_bytes(vault, rid, nid)
+            n.extra.pop("folded_into")
+            n.extra["by_hand"] = "a rewind brought it back"
+            vault.stage(n)                                # written in staging first, then the archive's copy goes
+            _unlink(vault, p)
+            unfolded.append(nid)
     door, verification = grade(answered_by)
     TrustLedger(vault).record(REWIND_CLASS, "rewound", by, save.get("subject"),
-                              "%d kept after the save moved to the archive; %d back in canon" % (len(rewound), len(restored)),
+                              "%d kept after the save moved to the archive; %d back in canon" % (len(rewound), len(restored))
+                              + ("; %d folded notes back in staging" % len(unfolded) if unfolded else ""),
                               rid=rid, save_ts=save.get("ts"), rewound=rewound, restored=restored,
+                              **({"unfolded": unfolded} if unfolded else {}),
                               bytes={k: v for k, v in kept_bytes.items()}, ran_by=ran_by, answered_by=answered_by,
                               door=door, verification=verification)
-    return {"rid": rid, "save": save.get("subject"), "save_ts": save.get("ts"), "rewound": rewound, "restored": restored}
+    from . import indexfile
+    indexfile.refresh(vault)
+    return {"rid": rid, "save": save.get("subject"), "save_ts": save.get("ts"), "rewound": rewound, "restored": restored,
+            "unfolded": unfolded}
 
 
 def undo_rewind(vault: Vault, by: str, ran_by: str = "terminal", answered_by: str = "terminal") -> dict:
@@ -950,11 +1041,17 @@ def undo_rewind(vault: Vault, by: str, ran_by: str = "terminal", answered_by: st
     for nid, rel in (r.get("bytes") or {}).items():
         dst_rel = os.path.relpath(os.path.join(vault.root, rel), os.path.join(vault.root, REWIND_ARCHIVE, r["rid"]))
         _put_back(vault, r["rid"], dst_rel)
+        if nid in (r.get("unfolded") or []):              # it is whole in the archive again; the copy a rewind staged goes
+            sp = os.path.join(vault.root, "_staging", nid + ".md")
+            if os.path.exists(sp):
+                os.remove(sp)
     door, verification = grade(answered_by)
     TrustLedger(vault).record(REWIND_CLASS, "undone", by, r.get("subject"),
                               "the rewind %s undone: %d back in canon, %d archived again" % (r["rid"], len(r.get("rewound") or []),
                                                                                          len(r.get("restored") or [])),
                               rid=r["rid"], ran_by=ran_by, answered_by=answered_by, door=door, verification=verification)
+    from . import indexfile
+    indexfile.refresh(vault)
     return {"rid": r["rid"], "save": r.get("subject"), "back": r.get("rewound") or [], "archived": r.get("restored") or []}
 
 

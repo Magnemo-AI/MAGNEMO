@@ -1,6 +1,6 @@
 # Installing MAGNEMO (for an agent doing the install)
 
-MAGNEMO is an MCP server for memory. It runs on this machine, imports no network module, and keeps memory as plain
+MAGNEMO is an MCP server for memory. It runs on this machine, makes no network call of its own, and keeps memory as plain
 markdown files in a folder the user owns. Needs Python 3.11 or newer.
 
 1. Install the engine: `pip install MAGNEMO` (or `uv tool install MAGNEMO` if pip cannot find it). This gives the

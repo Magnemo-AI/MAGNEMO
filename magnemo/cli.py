@@ -28,11 +28,11 @@ here — the asymmetry is the protocol.
   python -m magnemo.cli gates  [--as-of ISO] [--json]             # the Gate Map (#103)
 """
 from __future__ import annotations
-import os, sys, argparse, json
+import os, sys, argparse, json, time
 from .vault import Vault
 from .governance import Governance
 from .config import load_config, env
-from . import kairos
+from . import kairos, record
 
 DEF = env("VAULT", "./vault")
 
@@ -47,19 +47,25 @@ def _gov(path):
 
 def cmd_init(a):
     v = Vault(a.vault)
+    new = not v.exists()
     v.init()
-    from . import cabinet
+    from . import cabinet, indexfile, rules
+    if getattr(a, "strict", False):                      # P-108 §1.2 · THE VAULT'S OWN FENCE
+        from .config import set_strict
+        set_strict(v.root)
+    said = rules.begin(v, new)                           # P-113 §3 · the starter rules: the install is the yes, and init prints them
     if cabinet.stage_starter_charter(v) is not None:     # P-107 · THE STARTER CHARTER: staged, never canon
         print(cabinet.INIT_LINE)
         print(f"It is at {v.root}.")
     else:
         print(f"Vault initialized at {v.root}")
     _name_vault(v.root, getattr(a, "name", ""))          # P-107 · NAMED VAULTS
-    if getattr(a, "strict", False):                      # P-108 §1.2 · THE VAULT'S OWN FENCE
-        from .config import set_strict
-        set_strict(v.root)
+    if getattr(a, "strict", False):
         print("Strict: a keep takes a verified yes at your terminal (magnemo yes <id>); an agent sees only what its "
               "MAGNEMO_SCOPE names.")
+    if said:
+        print(said)
+    indexfile.refresh(v)                                 # P-113 §2 · THE INDEX
     print("Plain markdown — view it in any editor. Agents connect via the Magnemo MCP server.")
     print()
     print("Next:  magnemo mount    # register the MCP server in this project's .mcp.json")
@@ -187,6 +193,60 @@ def cmd_asof(a):
         if a.full:
             print("  " + cabinet.body_as_of(n.body, out["at"]).replace("\n", "\n  "))
             print()
+
+
+def cmd_day(a):
+    """P-113 · THE DATE LINE: `magnemo day <date> [--to <date>]` — every note of those days, in order, with its receipt."""
+    from . import dateline
+    g = _gov(a.vault)
+    day = time.strftime("%Y-%m-%d") if a.day in ("", "today") else a.day
+    try:
+        d = dateline.read(g.vault, day, a.to or day, partitions=(a.scope,) if a.scope else None, drawer=a.drawer or None, everything=True)
+    except ValueError as e:
+        print(str(e))
+        sys.exit(2)
+    print(dateline.count_words(d))
+    for r in d["rows"]:
+        rc = dateline.receipt_words(r)
+        print(f"- {dateline.clock(r)} · {r['verb']} · {r['title']}  ({r['partition']}/{r['store']} · {dateline.status_words(r)}"
+              + (f" · {rc}" if rc else "") + f" · `{r['id']}`)" + ("" if r["inside"] else "  [kept then, written earlier]"))
+        for q in dateline.quote_words(r):
+            print(f"    “{q}”" if " — " not in q else f"    {q}")
+        if a.full:
+            print("    " + r["body"].replace("\n", "\n    ") + "\n")
+
+
+def cmd_rules(a):
+    """P-113 §3 · THE RULES: `magnemo rules` shows them; `rules keep` puts the file you edited in force, `rules start` writes
+    the starter rules in an older vault, `rules off` takes every rule out of force. The three are a person's (the yes check)."""
+    from . import rules
+    g = _gov(a.vault)
+    v = g.vault
+    if a.sub == "show":
+        st = rules.state(v)
+        if not st["file"]:
+            print("No rules: every keep is yours to say. `magnemo rules start` turns the starter rules on.")
+            return
+        for _, ln in st["rules"]:
+            print(f"- {ln}")
+        print(f"In force · {rules.rel(v)}. Change the file, then: magnemo rules keep" if not st["why"] else f"Not in force: {st['why']}.")
+        return
+    by, ran_by = _yes_check(g, a.by, "rules", a.sub)[:2]
+    try:
+        if a.sub == "start":
+            good = rules.start(v, by=by, ran_by=ran_by)
+        elif a.sub == "off":
+            good = rules.write(v, "", by, "off", "by-hand", ran_by=ran_by, answered_by="terminal")
+        else:
+            n = rules.read_file(v)
+            if n is None:
+                print("There is no rules file of MAGNEMO's to keep. magnemo rules start writes one.")
+                sys.exit(2)
+            good = rules.write(v, n.body, by, "kept", "by-hand", ran_by=ran_by, answered_by="terminal")
+    except ValueError as e:
+        print(str(e))
+        sys.exit(2)
+    print("In force: " + " · ".join(ln for _, ln in good) if good else "No rule is in force: every keep is yours to say.")
 
 
 def cmd_fold(a):
@@ -388,22 +448,28 @@ def cmd_yes(a):
     one = _pick(g, a.fragment) if (a.fragment and not a.all) else None
     by, ran_by = _yes_check(g, a.by, "yes", one.id if one else ("the whole queue" if a.all else "the top of the queue"))
     reason = a.reason or "approved in chat"
-    skipped, alerts = [], []
+    skipped, alerts, apart = [], [], []
     if a.all:
         q = _queue(g)
         skipped = [n for n in q if _held(n)]
         alerts = [n for n in q if _alert(n)]
         targets = [n for n in q if not _held(n) and not _alert(n)]
+        apart = [n for n in targets if record.drawer_of(load_config(g.vault.root), n) in ("charter", "playbooks")]
+        targets = [n for n in targets if n not in apart]      # P-113 §3: a playbook and the Charter take a yes of their own
     elif a.fragment:
         targets = [one]
     else:
         q = _queue(g)                               # no id named: the top note that is neither held nor a notice
         skipped = [n for n in q if _held(n)]
         alerts = [n for n in q if _alert(n)]
-        targets = [n for n in q if not _held(n) and not _alert(n)][:1]
+        free = [n for n in q if not _held(n) and not _alert(n)]
+        apart = [n for n in free if record.drawer_of(load_config(g.vault.root), n) == "charter"]   # a bare yes is never the Charter's
+        targets = [n for n in free if n not in apart][:1]
+    import secrets
+    batch = "batch:p-" + secrets.token_hex(4) if a.all else "by-hand"
     for n in targets:
         try:
-            g.promote(n.id, by, reason, ran_by=ran_by, answered_by="terminal")
+            g.promote(n.id, by, reason, ran_by=ran_by, answered_by="terminal", yes=batch)
         except ValueError as e:                    # tainted or held: the yes waits for `magnemo clear`
             print(str(e))
             sys.exit(2)
@@ -413,7 +479,9 @@ def cmd_yes(a):
     if alerts:
         print(f"{len(alerts)} skipped (Sentinel alert) — a notice, not a memory; read it, then: magnemo no <id> --reason \"…\" "
               f"(or magnemo yes <id> to keep it)")
-    if not targets and not skipped and not alerts:
+    for n in apart:
+        print(f"“{n.title}” takes a yes of its own, read in full: magnemo show {n.id[-8:]}, then magnemo yes {n.id[-8:]}")
+    if not targets and not skipped and not alerts and not apart:
         print("Review queue is empty. Nothing awaits you.")
 
 
@@ -479,6 +547,7 @@ def cmd_stage(a):
     if a.partition not in v.partitions:
         print(f"stage: this vault has no partition {a.partition!r} — it has: {', '.join(v.partitions)}")
         sys.exit(2)
+    a.store = v.store_name(a.partition, a.store)         # P-113 §1.1: notes and knowledge are one store
     if a.store not in v.stores[a.partition]:
         print(f"stage: partition {a.partition!r} has no store {a.store!r} — its stores: {', '.join(v.stores[a.partition])}")
         sys.exit(2)
@@ -508,13 +577,15 @@ def cmd_stage(a):
         tags = ",".join(tl)
     # P-74 · SENTINEL AT THE GATE: the terminal's stage is swept like every other door
     from . import sentinel
-    sv = sentinel.gate(g.vault, a.title, body, partition=a.partition, store=a.store, source=a.source, door="CLI")
+    sv = sentinel.gate(g.vault, a.title, body, partition=a.partition, store=a.store, source=a.source, door="CLI",
+                       quotes=[{"text": a.quote, "who": a.who}] if getattr(a, "quote", "") else None)
     title, body = sv["title"], sv["body"]
     dup = nearest_duplicate(title, body, a.partition, g.vault)
     n = g.agent_write(title=title, body=body, partition=a.partition,
                       store=a.store, author=author, source=a.source,
                       tags=tags, supersedes=a.supersedes, taint=sv["taint"] or a.taint,
-                      impact=a.impact, contact=sv["contact"])
+                      impact=a.impact, contact=sv["contact"], when=getattr(a, "when", ""), verb=getattr(a, "verb", ""),
+                      quotes=sv["quotes"], mark=getattr(a, "mark", ""))
     foresight.log_cost(g.vault, "stage", len(body.encode("utf-8")), {
         "via": "cli", "id": n.id, "agent": author, "partition": a.partition,
         "store": a.store, "salience": n.salience,
@@ -890,6 +961,8 @@ def cmd_mount(a):
               "Install it (pip install magnemo-mcp, or uv tool install magnemo-mcp), then run magnemo mount again; nothing written")
         sys.exit(1)
     entry = {"command": cmd, "env": {"MAGNEMO_VAULT": os.path.abspath(v.root)}}
+    from . import indexfile
+    indexfile.refresh(v)                                 # P-113 §2: the index is ready before the first question
     if args:
         entry["args"] = args
     if a.agent:
@@ -1066,6 +1139,12 @@ def cmd_unmount(a):
 def cmd_doctor(a):
     from . import doctor
     mounts = a.mount or ([".mcp.json"] if os.path.isfile(".mcp.json") else [])
+    if getattr(a, "reindex", False):                     # P-113 §2: thrown away and built again from the files
+        from . import indexfile
+        x = indexfile.IndexFile(_gov(a.vault).vault)
+        out = x.sync(fresh=True)
+        x.close()
+        print(f"The index was built again from {out['notes']} note files in {out['seconds']:.2f} s.")
     results = doctor.run(a.vault, mounts)
     ok = doctor.report(results)
     sys.exit(0 if ok else 1)
@@ -1270,7 +1349,7 @@ def cmd_door(a):
     try:
         if sub == "open":
             by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "open")[:2]
-            _door.open_door(a.vault, port=a.port, by=by)
+            _door.open_door(a.vault, port=a.port, by=by, ran_by=ran_by)
         elif sub == "close":
             out = _door.close_door(a.vault, by=_ran_by())
             print(("The door is closed" if out["was_open"] else "The door was not open")
@@ -1285,7 +1364,7 @@ def cmd_door(a):
         elif sub == "key":
             if a.kverb == "new":
                 by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "key new")[:2]
-                key = _door.key_new(v, a.name, by=by, scope=getattr(a, "scope", "write"), partitions=getattr(a, "partitions", None))
+                key = _door.key_new(v, a.name, by=by, scope=getattr(a, "scope", "write"), partitions=getattr(a, "partitions", None), ran_by=ran_by)
                 print(f"The key for {a.name} ({_door.key_scopes(v)[a.name.strip().lower()]}), shown this once. "
                       "Put it in the client's settings as the header")
                 print(f"  Authorization: Bearer {key}")
@@ -1295,7 +1374,7 @@ def cmd_door(a):
                 print(f"Revoked {a.name}: a request with it now gets 401.")
             elif a.kverb == "resume":
                 by, ran_by = _yes_check(_gov(a.vault), getattr(a, "by", ""), "door", "key resume")[:2]
-                _door.key_resume(v, a.name, by=by)
+                _door.key_resume(v, a.name, by=by, ran_by=ran_by)
                 print(f"{a.name} may come in again.")
             else:
                 ks = _door.key_list(v)
@@ -1444,10 +1523,10 @@ def cmd_ledger(a):
     print(f"\nmemory.promote pass-rate: {rate:.0%} over {n} decision(s)")
 
 
-STAGE_EXAMPLE = """example (a new vault has dev, ops and shared; ops holds knowledge, playbooks, clients, decisions, style):
+STAGE_EXAMPLE = """example (a new vault has dev, ops and shared; ops holds notes, playbooks, clients, decisions, style):
   magnemo stage "Invoices go out on the 1st" \\
       --body "We bill every client on the first business day of the month." \\
-      --partition ops --store knowledge --source "the founder, at the terminal"
+      --partition ops --store notes --source "the founder, at the terminal"
 
 it lands in _staging/ and waits; nothing is canon until: magnemo yes <id>
 """
@@ -1479,6 +1558,8 @@ def main():
     s = sub.add_parser("index", help="P-107: render _index/INDEX.md, the map of the record by time"); s.add_argument("--scope", default="", help="one partition"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_index)
     s = sub.add_parser("vaults", help="P-107: every vault this computer knows, by name"); s.set_defaults(f=cmd_vaults)
     s = sub.add_parser("asof", help="P-107: what was canon on a date (read-only)"); s.add_argument("when", help="YYYY-MM-DD (the end of that local day) or a stamp"); s.add_argument("query", nargs="*", help="words the note must contain"); s.add_argument("--full", action="store_true", help="print each note's body as it stood"); s.set_defaults(f=cmd_asof, vault=DEF)
+    s = sub.add_parser("day", help="P-113: every note of a day, in order, with its receipt (read-only)"); s.add_argument("day", nargs="?", default="today", help="YYYY-MM-DD, or today"); s.add_argument("--to", default="", help="a later day: the whole range"); s.add_argument("--scope", default="", help="one partition"); s.add_argument("--drawer", default="", choices=[""] + list(record.DRAWERS)); s.add_argument("--full", action="store_true", help="print each note's body"); s.set_defaults(f=cmd_day, vault=DEF)
+    s = sub.add_parser("rules", help="P-113: the rules that keep for you (show · keep · start · off)"); s.add_argument("sub", nargs="?", default="show", choices=["show", "keep", "start", "off"]); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_rules)
     s = sub.add_parser("fold", help="P-107: one receipt note for a period, from the ledger (receipts/folds/)"); s.add_argument("period", nargs="?", default="daily", choices=["daily", "weekly", "monthly", "quarterly"]); s.add_argument("--for", dest="day", default="", help="a date (YYYY-MM-DD) inside the period to fold; default: today"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_fold)
     s = sub.add_parser("review");  s.add_argument("vault", nargs="?", default=DEF); s.add_argument("--batch", type=int, default=None, help="max notes this pass (default: config review.batch)"); s.set_defaults(f=cmd_review)
     s = sub.add_parser("flag");    s.add_argument("note_id"); s.add_argument("--by", required=True); s.add_argument("--reason", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_flag)
@@ -1507,7 +1588,7 @@ def main():
     s = sub.add_parser("gates");   s.add_argument("--as-of", dest="as_of", default=""); s.add_argument("--json", action="store_true"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_gates)
     s = sub.add_parser("ledger");  s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_ledger)
     s = sub.add_parser("costs");   s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_costs)
-    s = sub.add_parser("stage", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=STAGE_EXAMPLE);   s.add_argument("title"); s.add_argument("--body", default=None, help="note body (or --file, or pipe via stdin)"); s.add_argument("--file", default=None, help="read the body from this file"); s.add_argument("--partition", required=True, help="a partition this vault declares"); s.add_argument("--store", required=True, help="a store inside that partition (a wrong one is refused with the valid ones named)"); s.add_argument("--source", required=True, help="provenance: run id / audit id / where this came from (mandatory)"); s.add_argument("--author", default="", help="default: $MAGNEMO_AGENT, else 'founder'"); s.add_argument("--tags", default=""); s.add_argument("--impact", choices=["security", "money", "correctness", "process", "info"], default="info"); s.add_argument("--supersedes", default=""); s.add_argument("--taint", default="", help="REQUIRED labelling when content came from an untrusted source"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_stage)
+    s = sub.add_parser("stage", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=STAGE_EXAMPLE);   s.add_argument("title"); s.add_argument("--body", default=None, help="note body (or --file, or pipe via stdin)"); s.add_argument("--file", default=None, help="read the body from this file"); s.add_argument("--partition", required=True, help="a partition this vault declares"); s.add_argument("--store", required=True, help="a store inside that partition (a wrong one is refused with the valid ones named)"); s.add_argument("--source", required=True, help="provenance: run id / audit id / where this came from (mandatory)"); s.add_argument("--author", default="", help="default: $MAGNEMO_AGENT, else 'founder'"); s.add_argument("--tags", default=""); s.add_argument("--impact", choices=["security", "money", "correctness", "process", "info"], default="info"); s.add_argument("--supersedes", default=""); s.add_argument("--taint", default="", help="REQUIRED labelling when content came from an untrusted source"); s.add_argument("--verb", default="", choices=[""] + list(record.VERBS), help="what happened"); s.add_argument("--when", default="", help="when it happened, if not now: YYYY-MM-DD or a stamp"); s.add_argument("--quote", default="", help="with --verb said: the exact words"); s.add_argument("--who", default="", help="whose words they are"); s.add_argument("--mark", default="", choices=["", "voltage"], help="a turning point worth keeping"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_stage)
     s = sub.add_parser("seat", help="who owns which drops at the inbox door (P-78)"); s.add_argument("name", nargs="?", default=""); s.add_argument("--owns", default="", help="comma-separated file-name globs, e.g. \"marketing-*\""); s.add_argument("--remove", action="store_true"); s.add_argument("--by", default="", help="default: the first keyholder in trust.humans"); s.add_argument("--reason", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_seat)
     s = sub.add_parser("inbox");   s.add_argument("--dir", default="", help="the drop folder (default: config inbox.dir)"); s.add_argument("--as", dest="tag", default=None, help="author tag: boardroom-session | founder | cc (default: $MAGNEMO_AGENT)"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_inbox)
     s = sub.add_parser("guard");   s.add_argument("--off", action="store_true", help="lower the wall (keyholder verb, ledgered)"); s.add_argument("--status", action="store_true"); s.add_argument("--reason", default=""); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_guard)
@@ -1547,7 +1628,7 @@ def main():
     s.set_defaults(f=cmd_door)
     s = sub.add_parser("serve", help="serve --http: the door (P-105)"); s.add_argument("--http", action="store_true"); s.add_argument("--port", type=int, default=None); s.add_argument("--by", default=""); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_serve)
     s = sub.add_parser("unmount"); s.add_argument("--file", default=".mcp.json", help="MCP config to take magnemo out of (default: .mcp.json)"); s.set_defaults(f=cmd_unmount)
-    s = sub.add_parser("doctor");  s.add_argument("--mount", action="append", help="repeatable: a .mcp.json (or its folder) to validate"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_doctor)
+    s = sub.add_parser("doctor");  s.add_argument("--mount", action="append", help="repeatable: a .mcp.json (or its folder) to validate"); s.add_argument("--reindex", action="store_true", help="P-113: throw the index away and build it again from the files"); s.add_argument("vault", nargs="?", default=DEF); s.set_defaults(f=cmd_doctor)
 
     # P-107 · NAMED VAULTS: `--vault <name>` on any verb resolves a name (or a path) to the vault.
     named = None

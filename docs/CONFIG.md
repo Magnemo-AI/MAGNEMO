@@ -58,6 +58,18 @@ when the first note is kept into it. A new, empty folder gets every partition's 
 `_config/mounts.json` keeps each MCP config file as it was before the mount, so `magnemo unmount` puts it back byte
 for byte (or removes it, when the mount made it).
 
+## `drawers`, `index`, `triggers`, `bootpack.drawer_lines` (P-113)
+
+| key | meaning | default |
+|---|---|---|
+| `drawers` | which of the four drawers a store belongs to: `{"debt": "decisions", …}` | the engine's map; an unknown store is `notes` |
+| `index.drawer_weights` | the weight of each drawer in a search | charter first, then playbooks, decisions, notes |
+| `index.freshness` | `hot` / `warm` / `cold` and `hot_days` / `warm_days`: the weight of a note's age in a search. Set all three to 1.0 and age says nothing | 1.0 to 90 days, 0.7 to a year, 0.5 after |
+| `triggers.hours` | how old a staged note gets before the rules answer it without a session ending | 12 |
+| `bootpack.drawer_lines` | how many titles of each drawer the boot pack lists | 40 |
+
+None of them deletes, hides or moves a note.
+
 ## `kairos` — deterministic salience at stage time — so you read what mattered first
 
 Every staged note gets `salience = Σ weight × component`, components each

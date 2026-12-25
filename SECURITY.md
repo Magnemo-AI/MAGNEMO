@@ -33,10 +33,12 @@ can show the engine sending anything anywhere, that is the most serious report w
 a key; it reaches out to no one. What it does on every request, in order: refuses a request a tunnel marks as plain
 http; refuses an `Origin` not on the allow-list (403); refuses a request without a valid key (401, no body); applies the
 per-key rate limits (429; three times over in an hour suspends the key); sweeps every stage with Sentinel before it is
-written; refuses any yes, no, clear or promote through the door with the yes check's line. It logs the key's name, the
+written; carries a yes said in the chat as `keep`, ledgered unverified, counted half, stopped at the day's cap and never past a
+Sentinel hold; refuses the keyholder's verbs (`yes`, `no`, `clear`, `promote`) with the yes check's line. It logs the key's name, the
 verb, the code and the size, never a note's text and never a key. `magnemo door close` ends the process and every key.
 
-In scope for reports: anything that lets a request through without a valid key, lets a request promote, lets a key
+In scope for reports: anything that lets a request through without a valid key, lets a request keep a held note
+or pass the day's cap, lets a key
 or a note's text reach a log, or lets the door bind anything but 127.0.0.1. Out of scope: the tunnel's own security
 (cloudflared, ngrok) and a key the person shared.
 

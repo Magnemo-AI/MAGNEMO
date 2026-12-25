@@ -34,7 +34,7 @@ speaks of a founder.
 
 | gate | class | configured | keyholder | note |
 |---|---|---|---|---|
-| `retrieve` | read | open | scope wall (`MAGNEMO_SCOPE`) | canon only; staged notes invisible until promoted |
+| `retrieve` | read | open | scope wall (`MAGNEMO_SCOPE`) | canon, then the agent's own staged notes, marked; never another agent's |
 | `staging` | stage | open | partition wall + review queue | the only write door; provenance mandatory; keyholders review after |
 | `main` | merge-code | **computed** | you | self-merge only at effective L2+ under an active grant; one log line per merge |
 | `gate-code` | merge-code | locked | you | *the gates do not merge changes to the gates* — `trust.py`, `grants.py`, `gates.py`, `governance.py`, `mcp.py`, `server.py`, `vault/_config/` |

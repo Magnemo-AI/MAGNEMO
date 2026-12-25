@@ -141,7 +141,7 @@ def scope_line(k: dict, strict: bool = False) -> str:
     return ("reads only" if s == "read" else "reads and stages") + " · " + where
 
 
-def key_new(v: Vault, name: str, by: str = "", scope: str = "write", partitions=None) -> str:
+def key_new(v: Vault, name: str, by: str = "", scope: str = "write", partitions=None, ran_by: str = "") -> str:
     """Mint a key for one client, with its scope declared (0.7.1). Returns the key: shown once, kept only as its hash."""
     name = (name or "").strip().lower()
     if not KEY_NAME.match(name):
@@ -158,7 +158,7 @@ def key_new(v: Vault, name: str, by: str = "", scope: str = "write", partitions=
                   "scope": scope, "partitions": parts}
     _save_keys(v.root, keys)
     _ledger(v, "door.key", "made", by or "terminal", name,
-            "a key for one client (%s); the key itself is not recorded" % scope_line(keys[name]))
+            "a key for one client (%s); the key itself is not recorded" % scope_line(keys[name]), **_hand(by, ran_by))
     return key
 
 
@@ -171,13 +171,13 @@ def key_revoke(v: Vault, name: str, by: str = "") -> None:
     _ledger(v, "door.key", "revoked", by or "terminal", name, "revoked; a request with it now gets 401")
 
 
-def key_resume(v: Vault, name: str, by: str = "") -> None:
+def key_resume(v: Vault, name: str, by: str = "", ran_by: str = "") -> None:
     keys = load_keys(v.root)
     if name not in keys:
         raise DoorError(f"no key named {name} (magnemo door key list)")
     keys[name].update(suspended=False, strikes=[])
     _save_keys(v.root, keys)
-    _ledger(v, "door.key", "resumed", by or "terminal", name, "resumed after a suspension")
+    _ledger(v, "door.key", "resumed", by or "terminal", name, "resumed after a suspension", **_hand(by, ran_by))
 
 
 def key_list(v: Vault) -> list:
@@ -595,7 +595,12 @@ def status(v: Vault) -> dict:
     return st
 
 
-def open_door(vault_path: str, port: int | None = None, by: str = "", say=print) -> None:
+def _hand(by: str, ran_by: str) -> dict:
+    """P-113 §10: whose word it was and whose hand ran it. On a relay the two differ, and the ledger says both."""
+    return {"keyholder": by, "ran_by": ran_by[6:] if ran_by.startswith("relay:") else ran_by, "relayed": ran_by.startswith("relay:")} if ran_by else {}
+
+
+def open_door(vault_path: str, port: int | None = None, by: str = "", say=print, ran_by: str = "") -> None:
     """Open the door and keep it open in this terminal until `magnemo door close` or Ctrl-C."""
     v = Vault(vault_path)
     if not v.exists():
@@ -613,7 +618,7 @@ def open_door(vault_path: str, port: int | None = None, by: str = "", say=print)
     fd = os.open(pid_path(v.root), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump({"pid": os.getpid(), "port": door.port, "opened": now_iso()}, f)
-    _ledger(v, "door.open", "opened", by or "terminal", "-", f"127.0.0.1:{door.port}")
+    _ledger(v, "door.open", "opened", by or "terminal", "-", f"127.0.0.1:{door.port}", **_hand(by, ran_by))
     tunnel = TUNNEL_CMD.get(str(c.get("tunnel")), TUNNEL_CMD["cloudflared"]).format(port=door.port)
     keys = key_list(v)
     say(f"The door is open on 127.0.0.1:{door.port}, path {PATH}. Nothing outside this computer can reach it yet.")

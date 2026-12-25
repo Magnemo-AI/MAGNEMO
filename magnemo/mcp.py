@@ -47,7 +47,7 @@ from .config import env, STRICT_LINE, STRICT_UNSCOPED
 from .vault import PARTITIONS, STORES
 from .bootpack import CLASSES
 from .handoff import TRIGGERS
-from . import bootpack, handoff, foresight, kairos, desk
+from . import bootpack, handoff, foresight, kairos, desk, record, rules, reconcile
 from .desk import local_day
 
 TOOL_NAMES = ("retrieve", "stage", "bootpack", "handoff", "keep", "drop", "pending", "save", "rewind")   # P-109: the save point   # P-106 v3 + addendum A: the yes carried from the chat; what waits
@@ -75,13 +75,22 @@ def tools_spec(vault=None) -> list:
     partitions and stores; without one, the defaults every vault is born with."""
     P = tuple(vault.partitions) if vault is not None else PARTITIONS
     S = dict(vault.stores) if vault is not None else STORES
+    shown = {p: ["notes" if x == "knowledge" and "notes" not in S[p] else x for x in S[p]] for p in P}   # one store, one name
     note_schema = {"type": "object", "properties": {
-        "title": {"type": "string"},
+        "verb": {"type": "string", "enum": list(record.VERBS), "description": "what happened: pick the closest"},
+        "title": {"type": "string", "description": "reads as a record, with its day and what happened, never a step number or a "
+                  "file name: \"Dec 21 \u2014 Decided: one highlight colour for the output.\""},
         "body": {"type": "string"},
         "partition": {"type": "string", "enum": list(P)},
         "store": {"type": "string",
                   "description": "store within the partition: " + "; ".join(
-                      f"{p}: {', '.join(S[p])}" for p in P)},
+                      f"{p}: {', '.join(shown[p])}" for p in P)
+                  + ". notes = today's work; decisions = what was settled; playbooks = how things get done"},
+        "when": {"type": "string", "description": "when it happened, if not now: YYYY-MM-DD or a full stamp"},
+        "quotes": {"type": "array", "description": "exact words, unchanged, and whose they are. Verb said is a person's words: who names them. A line from a file or a page is quoted",
+                   "items": {"type": "object", "properties": {"text": {"type": "string"}, "who": {"type": "string"}},
+                             "required": ["text"]}},
+        "mark": {"type": "string", "enum": list(record.MARKS), "description": "voltage: a turning point worth keeping. Rare"},
         "tags": {"type": "string", "description": "comma-separated"},
         "supersedes": {"type": "string", "description": "id of the note this replaces"},
         "impact": {"type": "string",
@@ -104,8 +113,10 @@ def tools_spec(vault=None) -> list:
                             "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
             "description": (
                 "Retrieve Memory (the notes the person kept) relevant to a query. With asof and since (a date or a save's "
-                "name) it reads the record as it stood then: \"what did we do on Sept 8\" is since 2026-09-08, asof "
-                "2026-09-08; \"what did we decide before the migration\" is asof the save's name. Returns a "
+                "name) it reads the record by time: \"what did we do on Sept 8\" is since 2026-09-08, asof 2026-09-08, and "
+                "returns every note of that day, in order, with the count; \"what did we decide before the migration\" is "
+                "asof the save's name. Your own staged notes come last, marked staged: yours to read, not Memory yet. An "
+                "empty answer names where it did not look. Returns a "
                 "scored, BUDGETED payload: mn:// pointers plus snippet renditions, never raw "
                 "dumps. Scope is partition-walled; payload size is logged to the Foresight "
                 "counters. Cite the returned rid when the action resolves."),
@@ -117,6 +128,8 @@ def tools_spec(vault=None) -> list:
                            "default": DEFAULT_BUDGET,
                            "description": "max payload bytes; results are truncated/downgraded to fit and the truncation is logged"},
                 "k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
+                "drawer": {"type": "string", "enum": list(record.DRAWERS), "description": "look in one drawer only"},
+                "from": {"type": "integer", "minimum": 0, "description": "a long range of days: the row to go on from"},
                 "asof": {"type": "string", "description": "a date (YYYY-MM-DD) or a save's name: read Memory as it stood then"},
                 "since": {"type": "string", "description": "a date or a save's name: only what was written or kept from then on"},
             }},
@@ -130,6 +143,8 @@ def tools_spec(vault=None) -> list:
                 "Remembering means proposing: this stages a note; the person's keep makes it Memory. "
                 "Contact details are kept as written and labelled; the label is checked once before anything leaves "
                 "this computer. "
+                "Rules the person keeps may answer for today's notes at the end of a session; decisions, playbooks and the "
+                "Charter always wait for the person. "
                 "Stage a memory candidate for the person's review. This is the only write verb: "
                 "the note lands in _staging/ with mandatory provenance and never touches "
                 "canon. It never waits and asks nothing: keep working. Call it in the same reply as the step's last "
@@ -190,12 +205,15 @@ def tools_spec(vault=None) -> list:
                 "Call keep only when the person has said yes to this note in their own words in this conversation; "
                 "never draw a panel, and never keep on your own judgment. The note becomes Memory, and the record says "
                 "the yes was given in the chat (unverified). A note Sentinel is holding is not kept this way. "
-                "\"all\" keeps every note pending lists, when the person said keep all; each is its own ledger line. "
+                "\"all\" keeps every note pending asks about, when the person said keep all; each is its own ledger line. A "
+                "playbook is kept by its own id, never in \"all\". The Charter and the rules are kept only when the person has "
+                "read them and named them (\"keep the charter\"): pass their words in words. "
                 "The cap: at most %d notes a day are kept by a yes in the chat, counted in the local day of the computer "
                 "the vault is on and reset at its midnight. Two ways past it: the person's own terminal (magnemo yes "
                 "<id>), or the one question their client draws at a pause (handoff)." % CHAT_KEEPS_PER_DAY),
             "inputSchema": {"type": "object", "properties": {
                 "note": {"type": "string", "description": "the staged note's id, its last 8 characters, or \"all\""},
+                "words": {"type": "string", "description": "for the Charter or the rules: what the person said, exactly"},
             }, "required": ["note"]},
         },
         {
@@ -205,7 +223,8 @@ def tools_spec(vault=None) -> list:
                             "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
             "description": (
                 "Call drop only when the person has said no to this note in their own words in this conversation. "
-                "The note is set aside as rejected, with their reason, and never becomes Memory."),
+                "The note is set aside as rejected, with their reason, and never becomes Memory. A note a rule kept leaves "
+                "Memory the same way."),
             "inputSchema": {"type": "object", "properties": {
                 "note": {"type": "string", "description": "the staged note's id, or its last 8 characters"},
                 "reason": {"type": "string", "description": "the person's reason, in their words, if they gave one"},
@@ -288,9 +307,47 @@ class MemoryServer(Server):
         sys.stderr.write(f"[magnemo.mcp] agent={self.agent} read_scope={','.join(self.read_scope) or '(none: strict)'} "
                          f"{'strict ' if self.strict else ''}"
                          f"write_partitions={','.join(self.write_partitions)} tools={','.join(TOOL_NAMES)}{_qs}\n")
+        self.tick()
 
     def tools_spec(self) -> list:
         return tools_spec(self.vault)
+
+    # ---------------- P-113 §4 · THE TRIGGERS ----------------
+    _ticked = 0.0
+
+    def tick(self) -> None:
+        """The twelve hours: looked at when the server starts and at most once a minute while it works."""
+        import time
+        now = time.monotonic()
+        if not self.write_partitions:                    # a client that only reads never causes a write
+            return
+        if self._ticked and now - self._ticked < 60:
+            return
+        self._ticked = now
+        try:
+            if rules.in_force(self.vault) and reconcile.due(self.vault):
+                reconcile.quietly(self.vault, reconcile.HOURS, self.agent)
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write(f"[magnemo] the 12-hour check did not run: {e}\n")
+
+    def mine(self) -> list:
+        """The waiting notes this session's agent staged, inside its write partitions."""
+        return [n for n in desk.waiting(self.vault) if n.author == self.agent and n.partition in self.write_partitions]
+
+    def session_end(self):
+        """The end of a session (a handoff, or the client going away): this agent's own notes are kept or folded by the
+        person's rules; what needs the person is left."""
+        if not self.write_partitions:
+            return None
+        return reconcile.quietly(self.vault, reconcile.SESSION_END, self.agent, self.mine)
+
+    def closing(self) -> None:
+        self.session_end()
+
+    def handle(self, msg: dict):
+        if msg.get("method") == "tools/call":
+            self.tick()
+        return super().handle(msg)
 
     # ---------------- scope wall (read side) ----------------
     def _gate_scope(self, scope, verb: str):
@@ -310,12 +367,18 @@ class MemoryServer(Server):
     def t_retrieve(self, a):
         query = (a.get("query") or "").strip()
         if (a.get("asof") or a.get("since")) and not self.unscoped:
-            return self.retrieve_then(query, str(a.get("asof") or ""), str(a.get("since") or ""), a)
+            asof, since = str(a.get("asof") or "").strip(), str(a.get("since") or "").strip()
+            from . import cabinet, dateline
+            if dateline.is_day(since) and (not asof or dateline.is_day(asof)) and not cabinet.find_save(self.vault, since) \
+                    and not (asof and cabinet.find_save(self.vault, asof)):
+                return self.retrieve_days(query, since, asof, a)
+            return self.retrieve_then(query, asof, since, a)
         if not query:
             raise ValueError("retrieve requires a non-empty query (or asof / since: a date or a save's name)")
         if self.unscoped:
             return json.dumps({"query": query, "scope": [], "served": 0, "results": [], "note": STRICT_UNSCOPED}, indent=1)
         parts = self._gate_scope(a.get("scope"), "retrieve")
+        drawer = self._drawer(a)
         k = max(1, min(int(a.get("k", 5)), 20))
         asked = int(a.get("budget", DEFAULT_BUDGET))
         budget = max(200, min(asked, MAX_BUDGET))
@@ -325,7 +388,7 @@ class MemoryServer(Server):
         out = self.index.search(query, k, None, max_chars=SNIPPET_CHARS,
                                 agent=self.agent, log_receipt=True, include_tainted=False,
                                 partitions=None if set(parts) == set(self.vault.partitions) else parts,
-                                log_cost=False)
+                                log_cost=False, staged_for=self.agent, drawer=drawer)
         rendered, rendition, truncated = select_rendition(out["results"], budget)
         payload = {
             "rid": out["rid"], "query": query,
@@ -343,9 +406,108 @@ class MemoryServer(Server):
             "rendition": rendition, "truncated": truncated,
             "candidates": len(out["results"]), "served": len(rendered)})
         if not rendered:
-            payload["note"] = ("No canonical memory matches in scope. Staged notes are "
-                               "excluded until a keyholder promotes them.")
+            payload["note"] = "No canonical memory matches in scope, and none of your own staged notes. " + self.not_searched(parts, drawer)["say"]
+            payload["not_searched"] = self.not_searched(parts, drawer)
+        elif any(r.get("status") == "staged" for r in rendered):
+            payload["note"] = "Rows marked staged are your own notes, not Memory: say so if you use them."
         return json.dumps(payload, indent=1)
+
+    def _drawer(self, a):
+        d = str(a.get("drawer") or "").strip().lower()
+        if d and d not in record.DRAWERS:
+            raise ValueError(f"unknown drawer: {d!r} (one of {', '.join(record.DRAWERS)})")
+        return d or None
+
+    def not_searched(self, parts, drawer=None, since: str = "", asof: str = "") -> dict:
+        """P-113 §2 · AN EMPTY SEARCH NAMES WHERE IT DID NOT LOOK."""
+        yours = [p for p in self.read_scope if p not in parts]
+        walled = [p for p in self.vault.partitions if p not in self.read_scope]
+        drawers = [d for d in record.DRAWERS if d != drawer] if drawer else []
+        waiting = desk.waiting(self.vault)
+        others = [n for n in waiting if not desk.is_held(n) and (n.author != self.agent or n.partition not in parts)]
+        held = [n for n in waiting if desk.is_held(n)]
+        out = {"partitions": yours, "outside_your_scope": walled, "drawers": drawers,
+               "dates": ("before %s and after %s" % (since, asof or "today")) if since else "",
+               "staged_withheld": len(others), "held": len(held)}
+        say = []
+        if yours:
+            say.append("partitions %s (yours to search: ask again without scope)" % ", ".join(yours))
+        if walled:
+            say.append("partitions %s (outside your scope)" % ", ".join(walled))
+        if drawers:
+            say.append("drawers " + ", ".join(drawers))
+        if since:
+            say.append("dates " + out["dates"])
+        if others:
+            say.append("%d staged note%s that %s not yours or not in these partitions" % (len(others), "" if len(others) == 1 else "s", "is" if len(others) == 1 else "are"))
+        if held:
+            say.append("%d held by Sentinel" % len(held))
+        out["say"] = ("Not searched: " + "; ".join(say) + ".") if say else "Everything in this vault was searched."
+        return out
+
+    def retrieve_days(self, query: str, since: str, asof: str, a: dict) -> str:
+        """P-113 §2 · THE DATE LINE: every note of the days asked for, in order, with the count. When they do not fit the
+        budget they get shorter, then they go on in the next call (`from`); none is dropped without a word."""
+        from . import dateline
+        parts, drawer = self._gate_scope(a.get("scope"), "retrieve"), self._drawer(a)
+        d = dateline.read(self.vault, since, asof, partitions=parts, drawer=drawer, agent=self.agent)
+        rows = d["rows"]
+        terms = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 2]
+        matched = [r for r in rows if any(w in (r["title"] + " " + r["body"] + " " + (r["quotes"] or "")).lower() for w in terms)] if terms else rows
+        said = ""
+        if terms and matched and len(matched) < len(rows):
+            said = " %d of them share a word with the query; ask without a query for all of them." % len(matched)
+            rows = matched
+        elif terms and not matched and rows:
+            said = " None shares a word with the query; all of them are here."
+        budget = max(200, min(int(a.get("budget", MAX_BUDGET)), MAX_BUDGET))
+        begin = max(0, int(a.get("from", 0) or 0))
+
+        def row(r, size):
+            o = {"id": r["id"], "title": r["title"], "where": "%s/%s" % (r["partition"], r["store"]), "written": dateline.clock(r),
+                 "verb": r["verb"], "status": dateline.status_words(r)}
+            if r["kept_at"]:
+                o["kept"] = desk.local(r["kept_at"])
+            rc = dateline.receipt_words(r)
+            if rc and not rc.startswith("kept "):
+                o["receipt"] = rc
+            if r["quotes"]:
+                o["quotes"] = dateline.quote_words(r)
+            if not r["inside"]:
+                o["in_range"] = "kept then, written earlier"
+            if size:
+                o["body"] = r["body"][:size]
+            return o
+
+        def line(r):
+            return "%s · %s · %s · %s (%s)" % (dateline.clock(r), r["verb"], r["title"], dateline.status_words(r), r["id"][-8:])
+
+        rest = rows[begin:]
+        rendition, out = "", []
+        for name, make in (("snippet", lambda r: row(r, SNIPPET_CHARS)), ("short", lambda r: row(r, 80)), ("line", line)):
+            out, size = [], 700
+            for r in rest:
+                item = make(r)
+                size += len(json.dumps(item).encode("utf-8")) + 4
+                if size > budget and out:
+                    break
+                out.append(item)
+            rendition = name
+            if len(out) == len(rest):
+                break
+        payload = {"asof": asof or "now", "since": since, "query": query, "scope": list(parts), "count": len(d["rows"]),
+                   "served": len(out), "of": len(rows), "rendition": rendition, "results": out}
+        left = len(rest) - len(out)
+        if left:
+            payload["next"] = {"from": begin + len(out)}
+        payload["note"] = (dateline.count_words(d) + said + (" %d more: call again with from %d." % (left, begin + len(out)) if left else "")
+                           + ("" if rows else " Nothing was kept in that window. " + self.not_searched(parts, drawer, since, asof)["say"]))
+        if not rows:
+            payload["not_searched"] = self.not_searched(parts, drawer, since, asof)
+        text = json.dumps(payload, indent=1)
+        foresight.log_cost(self.vault, "retrieval", len(text.encode("utf-8")),
+                           {"via": "mcp", "agent": self.agent, "asof": asof, "since": since, "served": len(out), "of": len(rows)})
+        return text
 
     def retrieve_then(self, query: str, asof: str, since: str, a: dict) -> str:
         """P-109 · RECALL BY DATE: the record as it stood at asof, from since on; read-only, the scope wall holds."""
@@ -467,10 +629,13 @@ class MemoryServer(Server):
                 raise PermissionError(
                     f"REFUSED: an agent seat cannot sign as a keyholder ({claimed!r}); "
                     "say who directed it in `source`")
+        record.pack_quotes(note.get("quotes"))              # a quote too long to be one is refused before anything is written
         title = (note.get("title") or "").strip()
         body = (note.get("body") or "").strip()
         part = note.get("partition")
         store = note.get("store")
+        if part in self.vault.partitions and store:
+            store = self.vault.store_name(part, store)       # P-113 §1.1: notes and knowledge are one store
         missing = [k for k, v in (("title", title), ("body", body),
                                   ("partition", part), ("store", store)) if not v]
         if missing:
@@ -498,7 +663,8 @@ class MemoryServer(Server):
         impact = note.get("impact") or "info"
         # P-74 · SENTINEL AT THE GATE: the main door is swept like the inbox and the Room.
         from . import sentinel
-        sv = sentinel.gate(self.vault, title, body, partition=part, store=store, source=source, door="MCP")
+        sv = sentinel.gate(self.vault, title, body, partition=part, store=store, source=source, door="MCP",
+                           quotes=note.get("quotes"))
         title, body = sv["title"], sv["body"]
         # Pattern separation: is this a near-duplicate of something already
         # known (canon in-partition) or already waiting (staged)?
@@ -509,7 +675,8 @@ class MemoryServer(Server):
             title=title, body=body, partition=part, store=store,
             author=author, source=source, tags=note.get("tags", "") or "",
             supersedes=note.get("supersedes", "") or "", taint=sv["taint"] or note.get("taint", "") or "",
-            impact=impact, contact=sv["contact"])
+            impact=impact, contact=sv["contact"], when=str(note.get("when") or ""), verb=str(note.get("verb") or ""),
+            quotes=sv["quotes"], mark=str(note.get("mark") or ""))
         if claimed and claimed != author:
             n.extra["claimed_author"] = claimed
             self.vault.rewrite(n)
@@ -530,6 +697,7 @@ class MemoryServer(Server):
         return {
             "staged": n.id, "status": n.status,
             "path": f"_staging/{n.id}.md",
+            "verb": n.extra.get("verb"), "when": n.extra.get("when"),
             "salience": n.salience, "salience_components": json.loads(n.salience_components or "{}"),
             "duplicate_of": dup["id"] if dup else None,
             "duplicate_similarity": round(dup["sim"], 4) if dup else None,
@@ -611,7 +779,11 @@ class MemoryServer(Server):
         notes = self.waiting()
         free = [n for n in notes if not desk.is_held(n)]
         shown = [n for n in notes if n.partition in self.read_scope]   # 0.7.1: a title or a first line only inside scope
+        ask = desk.asks(self.vault, free)
+        which = {n.id: k for k, v in ask.items() for n in v}
+        WHO = {"batch": "the person, in one yes at the pause", "hand": "the person, by itself, read in full", "rule": "the person's rules"}
         rows = [{"id": n.id, "title": n.title, "author": n.author, "held": desk.is_held(n), "written": desk.local(n.written),
+                 "keeps": WHO.get(which.get(n.id), "the person, at their own terminal"),
                  **({"contact": n.extra["contact"]} if n.extra.get("contact") else {}),
                  "first_line": next((ln.strip() for ln in n.body.split("\n") if ln.strip()), "")[:160]} for n in shown]
         from . import cabinet
@@ -619,28 +791,33 @@ class MemoryServer(Server):
         charter = drafts[-1] if drafts else None             # P-107 · THE STARTER CHARTER: its own line, its own keep
         kept = cabinet.charter_kept(self.vault)
         line = cabinet.NEW_CHARTER_LINE if kept else cabinet.CHARTER_LINE
-        if charter and free:
-            say = batch_line(len(free)) + " " + (cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_WITH)
+        lines = [batch_line(len(ask["batch"])) if ask["batch"] else "", desk.hand_line(ask["hand"])]
+        blank = bool(charter) and cabinet.charter_blank(charter)
+        if charter and any(lines):
+            lines.append(cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_WITH if blank else cabinet.CHARTER_READY)
         elif charter:
-            say = cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_ASK
-        else:
-            say = batch_line(len(free)) if free else "Nothing waits for a keep."
+            lines.append(cabinet.NEW_CHARTER_LINE + "." if kept else cabinet.CHARTER_ASK if blank else cabinet.CHARTER_READY)
+        say = " ".join(x for x in lines if x) or "Nothing waits for a keep."
+        last = reconcile.last(self.vault)
         return json.dumps({
             "header": desk.count_line(notes),                # addendum C · ONE COUNT: the boot pack and keep all say the same
-            "pending": len(free), "held": len(notes) - len(free), "notes": rows,
+            "pending": len(free), "held": len(notes) - len(free), "asks": len(ask["batch"]) + len(ask["hand"]), "notes": rows,
+            **({"rules": desk.rule_line(ask["rule"])} if ask["rule"] else {}),
+            **({"last_trigger": desk.reconcile_line(last)} if last else {}),
             **({"since": cabinet.since_line(self.vault, waiting=desk.counts(notes)),
                 "saves": cabinet.saves_line(self.vault)} if cabinet.last_mark(self.vault) else {}),
             **({"charter": {"id": charter.id, "title": charter.title, "line": line,
-                            "how": "Not counted in the notes above. Say the say line once, as written. When they say keep: "
-                                   "call keep with this id. When they give their own words: stage a note titled Charter, "
-                                   "tags \"charter\", supersedes this id, with what they said, then keep it."}} if charter else {}),
+                            "how": "Not counted in the notes above. Say the say line once, as written. When they give their own "
+                                   "words: stage a note titled Charter, tags \"charter\", supersedes this id, with what they "
+                                   "said, and show it to them whole. When they say \"keep the charter\": call keep with its id "
+                                   "and their words. A bare \"keep\" is never about the Charter."}} if charter else {}),
             **({"strict": STRICT_LINE.format(id="<id>") + ". Do not call keep: tell the person which notes wait."}
                if self.strict else {}),
             **({"scope_wall": "%d of the waiting notes sit outside this agent's scope; they are counted, not shown."
                               % (len(notes) - len(shown))} if len(shown) < len(notes) else {}),
             "say": say,
             "note": ("Say the line once, at the end of your turn. keep all: call keep with \"all\". pick: ask which, and keep "
-                     "those. later, or no answer: leave them; nothing blocks." if free else "")
+                     "those. later, or no answer: leave them; nothing blocks." if ask["batch"] else "")
                     + (" Held notes need a verified yes at the person's own terminal." if len(notes) > len(free) else ""),
         }, indent=1)
 
@@ -679,7 +856,28 @@ class MemoryServer(Server):
                            {"via": "mcp", "id": n.id, "agent": self.agent, "held": bool(n.taint)})
         return text
 
-    def t_keep(self, a):
+    def charter_no(self, n, words: str) -> str:
+        """P-113 §3 · A BARE KEEP NEVER TOUCHES THE CHARTER: why this keep is refused, or '' when the note is an ordinary one
+        or the person named it. The blank starter is nobody's Charter: it is not kept from the chat at all."""
+        from . import cabinet
+        from .config import load_config
+        is_rules = record.is_rules(n)
+        if not is_rules and record.drawer_of(load_config(self.vault.root), n) != "charter":
+            return ""
+        name = "rules" if is_rules else "charter"
+        if name == "charter" and cabinet.charter_blank(n):
+            why = "Not kept. This Charter is still a blank page. Say to the person: \u201c%s\u201d" % cabinet.CHARTER_ASK
+        elif not re.search(r"\b(charter|rules?)\b" if not is_rules else r"\brules?\b", words, re.I):
+            why = ("Not kept. A plain \u201ckeep\u201d is about the notes, never the %s. Show the person the whole text (pending %s) and "
+                   "ask them to say \u201ckeep the %s\u201d if it reads right; then call keep with this id and their words in words."
+                   % (name if is_rules else "Charter", n.id[-8:], name))
+        else:
+            return ""
+        self.gov.ledger.record("judgment.refused", "refused", self.agent, n.id, "a keep that did not name the " + name,
+                               **{"class": "yes", "door": "chat", "answered_by": "refused:bare-keep", "said": words[:300]})
+        return why
+
+    def t_keep(self, a, pause: str = ""):
         if self.strict:                                   # P-108 §1.2: a scripted keep all is impossible, not capped
             ref = str(a.get("note") or "").strip()
             self.gov.ledger.record("judgment.refused", "refused", self.agent, ref[:200] or "(none)",
@@ -691,6 +889,10 @@ class MemoryServer(Server):
         n = self._staged_note(a.get("note"))
         if n.taint:
             return self.held_note_words(n)
+        words = record.one_line(a.get("words") or "").strip()
+        no = self.charter_no(n, words)
+        if no:
+            return no
         cap = self.chat_cap()
         if self.chat_keeps_today() >= cap:
             return ("Not kept: %d notes were kept by a yes in the chat today, the most a day allows (chat_keeps_per_day; "
@@ -698,7 +900,8 @@ class MemoryServer(Server):
                     "be kept the same way, or the person gives a verified yes at their own terminal (magnemo yes %s)."
                     % (cap, n.id[-8:]))
         who = self._keyholder()
-        self.gov.promote(n.id, who, "approved in the chat", ran_by="mcp:" + self.agent, answered_by=self.chat_label())
+        self.gov.promote(n.id, who, "approved in the chat", ran_by="mcp:" + self.agent, answered_by=self.chat_label(),
+                         yes=("batch:" + pause) if pause else "by-hand", said=words)
         by = self.client.get("name") or "your agent"
         return f"Kept. Written by {n.author}, your yes in the chat ({by}). \u201c{n.title}\u201d is Memory now."
 
@@ -711,16 +914,24 @@ class MemoryServer(Server):
                 " %d wait outside this agent's scope; they are not touched." % len(allnotes) if allnotes else "")
         before = desk.count_line(notes)
         lines, kept = [], 0
+        ask = desk.asks(self.vault, notes)
+        apart = {n.id for n in ask["hand"]} | ({n.id for n in ask["rule"]} if ask["batch"] else set())   # asked about: the batch
+        import secrets
+        pause = "p-" + secrets.token_hex(4)
         for n in notes:
+            if n.id in apart:
+                continue
             if desk.is_held(n):                           # a held note is counted as held, and stays held
                 lines.append(self.held_note_words(n) if n.taint else "Not kept: %s is held at the door." % n.id[-8:])
                 continue
-            lines.append(self.t_keep({"note": n.id}))
+            lines.append(self.t_keep({"note": n.id}, pause=pause))
             kept += lines[-1].startswith("Kept.")
         w, h = desk.counts(notes)
         head = "%s: kept %d of the %d waiting." % (before, kept, w)
         if kept < w:
             head += " %d still waiting." % (w - kept)
+        for more in (desk.hand_line(ask["hand"]), desk.rule_line(ask["rule"]) if ask["batch"] else ""):
+            head += (" " + more) if more else ""
         if h:
             head += " %d held by Sentinel, not kept." % h
         if len(allnotes) > len(notes):
@@ -728,8 +939,15 @@ class MemoryServer(Server):
         return head + "\n" + "\n".join(lines)
 
     def t_drop(self, a):
-        n = self._staged_note(a.get("note"))
         reason = (a.get("reason") or "").strip() or "declined in the chat"
+        ref = str(a.get("note") or "").strip()
+        if ref and not self.strict and not any(x.id == ref or x.id.endswith(ref) for x in self.vault.staged()):
+            hits = [x for x in self.vault.canonical() if (x.id == ref or x.id.endswith(ref)) and x.extra.get("yes", "").startswith("by-rule:")
+                    and not x.id.startswith("digest-") and x.partition in self.read_scope and x.partition in self.write_partitions]
+            if len(hits) == 1:                            # P-113 §3: the person's no to something a rule kept
+                self.gov.strike(hits[0].id, self._keyholder(), reason, ran_by="mcp:" + self.agent, answered_by=self.chat_label())
+                return "Out of Memory: \u201c%s\u201d, which a rule had kept. It is in the archive, whole; nothing is deleted." % hits[0].title
+        n = self._staged_note(ref)
         self.gov.reject(n.id, self._keyholder(), reason, ran_by="mcp:" + self.agent, answered_by=self.chat_label())
         return f"Not kept. \u201c{n.title}\u201d is set aside as rejected, with your reason; it will not become Memory."
 
@@ -744,7 +962,7 @@ class MemoryServer(Server):
         can draw a question. Returns {"asked", "kept"}. Keep all promotes each note on its own ledger line; Pick, Later,
         a dismissed question or no answer leave every note staged. Nothing here blocks the work: the wait is bounded and
         the question is withdrawn when it ends."""
-        free = [n for n in self.waiting() if not desk.is_held(n)]
+        free = desk.asks(self.vault, self.waiting())["batch"]      # P-113 §3: only what takes one yes at the pause
         if not free:
             return {"asked": "not asked: nothing waits", "kept": 0}
         if self.strict:                                   # a dialog's yes is not a terminal's: not asked
@@ -780,8 +998,11 @@ class MemoryServer(Server):
             return {"asked": "refused: answered too fast to be a person (%d ms); nothing kept" % int(took * 1000), "kept": 0}
         if action == "accept" and answer == "keep all":
             who, label, kept = self._keyholder(), "elicitation:" + self.client_label(), 0
+            import secrets
+            pause = "p-" + secrets.token_hex(4)
             for n in free:
-                self.gov.promote(n.id, who, "kept in the chat (keep all)", ran_by="mcp:" + self.agent, answered_by=label)
+                self.gov.promote(n.id, who, "kept in the chat (keep all)", ran_by="mcp:" + self.agent, answered_by=label,
+                                 yes="batch:" + pause)
                 kept += 1
             return {"asked": "keep all", "kept": kept}
         if action == "accept" and answer == "pick":
@@ -823,13 +1044,16 @@ class MemoryServer(Server):
         foresight.log_cost(self.vault, "handoff", len(json.dumps(e).encode("utf-8")),
                            {"via": "mcp", "agent": self.agent, "note_id": e["note_id"],
                             "usage_pct": e["usage_pct"], "trigger": e["trigger"]})
+        done = self.session_end()                        # P-113 §4: today's notes are kept or folded by the person's rules
         asked = self.batch_ask()                         # P-106 addendum A: the pause is where the person is asked, once
-        left = desk.counts(self.waiting())[0]
+        rest = desk.asks(self.vault, self.waiting())
+        left = len(rest["batch"]) + len(rest["hand"])
         return json.dumps({
             "recorded": e, "telemetry": "_ledger/handoffs.jsonl (append-only)",
             "staged_note": f"_staging/{e['note_id']}.md",
             "pending": left, "asked": asked["asked"], "kept": asked["kept"],
-            "say": batch_line(left) if left else "",
+            **({"rules": desk.reconcile_line(reconcile.last(self.vault))} if done else {}),
+            "say": " ".join(x for x in (batch_line(len(rest["batch"])) if rest["batch"] else "", desk.hand_line(rest["hand"])) if x),
             "note": "The next bootpack inherits this boundary (LAST HANDOFF section)."
                     + (" Say the line once; later, or no answer, leaves them staged." if left else ""),
         }, indent=1)
@@ -869,15 +1093,17 @@ def select_rendition(results: list, budget: int) -> tuple:
     def snip(r):
         d = {"pointer": pointer(r), "id": r["id"], "title": r["title"],
              "score": r["score"], "yield": r["yield"], "snippet": r["snippet"]}
-        if r.get("taint"):
-            d["taint"] = r["taint"]
+        for k in ("taint", "status"):                     # P-113: a staged row says so in every rendition
+            if r.get(k):
+                d[k] = r[k]
         return d
 
     def ptr(r):
         d = {"pointer": pointer(r), "id": r["id"], "title": r["title"],
              "score": r["score"], "yield": r["yield"]}
-        if r.get("taint"):
-            d["taint"] = r["taint"]
+        for k in ("taint", "status"):                     # P-113: a staged row says so in every rendition
+            if r.get(k):
+                d[k] = r[k]
         return d
 
     def size(items):

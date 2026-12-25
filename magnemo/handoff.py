@@ -64,7 +64,7 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
               f"- autonomy at the boundary: "
               + " · ".join(f"{k} L{levels[k]}" for k in trust.CLASSES) + "\n"
               + (f"\n{body_extra}\n" if body_extra else "")),
-        partition=vault.default_target(("dev", "knowledge"))[0], store=vault.default_target(("dev", "knowledge"))[1],
+        partition=vault.default_target(("dev", "notes"))[0], store=vault.default_target(("dev", "notes"))[1],
         author=actor,
         source=source or f"handoff/{trigger}@{usage_pct:g}%",
         tags="handoff,telemetry,boundary",

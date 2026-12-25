@@ -1,8 +1,8 @@
 # The door (0.7.0)
 
 Your vault, at an address you own, for an agent that runs somewhere else. The door is remote MCP for Claude Code,
-Claude Desktop and API connectors; custom connectors in claude.ai take the key under Request headers (OAuth on the door
-rides 0.7.2 — it is what ChatGPT needs). The same tools and the same yes as the local server. Nothing of ours
+Claude Desktop and API connectors; custom connectors in claude.ai take the key too (Sign-in method: API key, or
+Request headers where the dialog shows it; OAuth on the door rides 0.7.3 — it is what ChatGPT needs). The same tools and the same yes as the local server. Nothing of ours
 in between: no account, no relay, no server of ours. The vault stays on your computer in plain files; the door is a
 process you start and can end.
 
@@ -19,8 +19,10 @@ request header: `Authorization: Bearer <the key>`.
   claude.ai's (below).
 - **An API connector** (the Messages API's MCP connector): the address as the server's `url`, the key as its
   `authorization_token`.
-- **claude.ai custom connectors:** Add custom connector, the address, no sign-in, and the key under Request headers
-  (`Authorization: Bearer <the key>`). OAuth on the door rides 0.7.2 — it is what ChatGPT needs.
+- **claude.ai custom connectors:** Add custom connector, the address, then Sign-in method: API key, sent as
+  `Authorization: Bearer`, and the key alone in the key field. Where the dialog shows Request headers instead: no
+  sign-in, the name `Authorization`, the value `Bearer <the key>`. Set it before you click Add: the sign-in method
+  cannot be edited afterwards. OAuth on the door rides 0.7.3 — it is what ChatGPT needs.
 
 Opening the door and making a key are yours: they need your terminal, like `magnemo yes`.
 

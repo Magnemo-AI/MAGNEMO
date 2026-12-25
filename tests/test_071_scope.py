@@ -45,6 +45,17 @@ class TheKeyScope(unittest.TestCase):
                   "capabilities": {}, "clientInfo": {"name": "drill-client", "version": "1"}}})
         return s
 
+    def test_a_read_key_s_call_never_sets_the_rules_going(self):
+        from magnemo import rules
+        rules.start(self.v)
+        n = staged(self.v, store="notes"); n.written = "2026-01-01T00:00:00Z"; self.v.rewrite(n)
+        D.key_new(self.v, "reader", scope="read")
+        self.assertFalse(call(self.session("reader"), "retrieve", {"query": "plain"})[0])
+        self.assertEqual(self.v.read(n.id).status, "staged")
+        D.key_new(self.v, "writer")
+        call(self.session("writer"), "retrieve", {"query": "plain"})
+        self.assertEqual(self.v.read(n.id).status, "archived")
+
     def test_a_read_key_is_offered_the_three_tools_that_read(self):
         D.key_new(self.v, "reader", scope="read")
         s = self.session("reader")

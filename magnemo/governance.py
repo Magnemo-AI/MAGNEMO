@@ -8,7 +8,7 @@ import os as _os
 import os, json, time
 from .vault import Vault, Note, now_iso
 from .config import load_config
-from . import kairos
+from . import kairos, record
 
 LEDGER_FILE = "trust_ledger.jsonl"
 
@@ -18,6 +18,8 @@ def grade(answered_by) -> tuple:
     terminal (a TTY and a keyholder), elicitation:<client> (the client drew the question), door-pane:<key> (the review
     link, clicked) are verified. chat-text:<client> (a person said yes in the chat; the model relayed it) is unverified."""
     a = (answered_by or "terminal").strip()
+    if a.startswith("by-rule:"):                         # P-113 §3: the person's rule answered, not a person at that moment
+        return "rule", "by-rule"
     for door in ("elicitation", "door-pane", "chat-text"):
         if a.startswith(door + ":") or a == door:
             return door, ("unverified" if door == "chat-text" else "verified")
@@ -82,7 +84,8 @@ class Governance:
     def agent_write(self, *, title: str, body: str, partition: str, store: str,
                     author: str, source: str, tags: str = "",
                     supersedes: str = "", taint: str = "",
-                    impact: str = "info", contact: str = "") -> Note:
+                    impact: str = "info", contact: str = "", when: str = "", verb: str = "", quotes=None,
+                    mark: str = "") -> Note:
         """The ONLY write path agents get. Always lands in _staging/.
 
         KAIROS (v0.3): salience is computed HERE, at stage time — a
@@ -115,6 +118,7 @@ class Governance:
             tags=tags, supersedes=supersedes, taint=inherited,
             impact=impact,
         )
+        record.stamp(note, when, verb, quotes, mark)       # P-113 §1.2 · THE RECORD FORM, written once, at the stage
         if contact:
             note.extra["contact"] = contact
         cfg = load_config(self.vault.root)
@@ -270,7 +274,13 @@ class Governance:
         return e
 
     # ---------------- keyholder-facing (CLI only; never an MCP tool) ----------------
-    def promote(self, note_id: str, reviewer: str, reason: str = "", ran_by: str | None = None, answered_by: str | None = None) -> Note:
+    def keep_by_rule(self, note_id: str, rule: str) -> Note:
+        """P-113 §3: a keep by a rule the person keeps. The caller has checked that the rule fits (rules.fits)."""
+        label = "by-rule:" + rule
+        return self.promote(note_id, label, "kept by rule", ran_by="magnemo", answered_by=label, yes=label)
+
+    def promote(self, note_id: str, reviewer: str, reason: str = "", ran_by: str | None = None, answered_by: str | None = None,
+                yes: str = "by-hand", said: str = "") -> Note:
         door, verification = grade(answered_by)
         """`ran_by` (P-54, the two-yes law): the yes is the keyholder's (`reviewer`); the hand
         that ran the command is on the record too, as an appended ledger field."""
@@ -282,13 +292,33 @@ class Governance:
             # (A Sentinel note is the alarm itself — never tainted, never refused, never withheld.)
             word = "HELD" if ("secret" in note.taint or note.taint.count(":") == 1) else "TAINTED"
             raise ValueError(f"{word} — read it, then clear it: magnemo clear {note_id[-8:]} --reason \"…\"")
+        cfg = load_config(self.vault.root)
+        drawer = record.drawer_of(cfg, note)
+        if yes != "by-hand" and drawer in ("charter", "playbooks"):      # P-113 §3: never by rule, never in a batch
+            raise ValueError(f"{note_id} is in the {drawer} drawer: it takes the person's own yes, read in full, by itself")
+        new_rules = record.is_rules(note)
+        if new_rules:                                     # a rules note is read before it is kept: every line must be a rule
+            from . import rules
+            _, bad = rules.parse(note.body, self.vault.partitions)
+            if bad:
+                raise ValueError("Not a rule: %r. A rule is one of: %s" % (bad[0], " · ".join(rules.FORMS)))
+        import secrets
+        receipt = secrets.token_hex(5)
+        note.extra["yes"], note.extra["receipt"] = yes, receipt
+        note.extra.setdefault("verb", record.UNSAID)
+        note.extra.setdefault("when", note.written)
+        note.extra.pop("by_hand", None)
         note.status = "canonical"
         note.reviewed_by = reviewer
         note.reviewed_at = now_iso()
+        lifted = None
         # explicit supersession: archive the old note, link forward
         if note.supersedes:
             try:
                 old = self.vault.read(note.supersedes)
+                was = record.drawer_of(cfg, old)
+                if old.status == "canonical" and record.DRAWERS.index(drawer) < record.DRAWERS.index(was):
+                    lifted = (old.id, was)                # P-113 §1.4 · a lift: up a drawer, on this yes; the old slot points here
                 old.status = "archived"
                 old.body += f"\n\n> superseded by [[{note.id}]] on {now_iso()}"
                 self.vault._place_canonical(old)
@@ -299,8 +329,19 @@ class Governance:
                            **({"ran_by": ran_by} if ran_by else {}),
                            **({"answered_by": answered_by} if answered_by else {}),   # the surface the answer came through: elicitation:<client> · terminal
                            door=door, verification=verification,                      # P-106: the yes's grade is on the receipt
+                           yes=yes, receipt=receipt, drawer=drawer, **({"said": said[:300]} if said else {}),   # P-113 §1.2
                            **({"contact": note.extra["contact"]} if note.extra.get("contact") else {}))   # addendum C: S14's label rides the yes
+        if lifted:
+            self.ledger.record("memory.lift", drawer, reviewer, note_id, f"{lifted[1]} → {drawer}, from {lifted[0]}", source=lifted[0], receipt=receipt)
+        if new_rules:
+            from . import rules
+            rules.write(self.vault, note.body, reviewer, "kept", "by-hand", note=note_id, answered_by=answered_by or "terminal",
+                        door=door, verification=verification)
         self._render(note, reviewer)
+        from . import indexfile
+        if verification == "by-rule":                     # a rule's keep earns its author nothing: an agent cannot farm trust with it
+            return note                                   # (the index and the backup's count follow once, after the whole run)
+        indexfile.refresh(self.vault)
         # P-02: a promoted candidate is a verified success for its author in `stage` — unless Sentinel caught it.
         # A secret or an instruction-shaped line that a keyholder read, cleared and kept is a catch, not labor:
         # the note is canon, and its author earns nothing for having staged it (P-39b).
@@ -364,11 +405,29 @@ class Governance:
                            **({"ran_by": ran_by} if ran_by else {}),
                            **({"answered_by": answered_by} if answered_by else {}),   # the surface the answer came through: elicitation:<client> · terminal
                            door=door, verification=verification)
+        from . import indexfile
+        indexfile.refresh(self.vault)
         # P-02: a rejection is a recorded failure for the author in `stage` — rejections teach.
         from . import trust
         trust.record(self.vault, note.author, "stage", "failure", by=reviewer,
                      reason=f"rejected {note_id}: {reason}", ref=note_id)
         return note
+
+    def strike(self, note_id: str, reviewer: str, reason: str, ran_by: str | None = None, answered_by: str | None = None) -> Note:
+        """P-113 §3: the person's no to a note a rule kept. It leaves Memory for the archive, whole; nothing is deleted.
+        A note a person kept themself is not struck this way: `rewind`, or a note that supersedes it."""
+        n = self.vault.read(note_id)
+        if n.status != "canonical" or not (n.extra or {}).get("yes", "").startswith("by-rule:") or n.id.startswith("digest-"):
+            raise ValueError(f"{note_id} was not kept by a rule")
+        n.status = "archived"
+        n.body = n.body.rstrip() + f"\n\n> STRUCK by {reviewer} on {now_iso()}: {reason}"
+        self.vault._place_canonical(n)
+        door, verification = grade(answered_by)
+        self.ledger.record("memory.strike", "struck", reviewer, note_id, reason, **({"ran_by": ran_by} if ran_by else {}),
+                           answered_by=answered_by or "terminal", door=door, verification=verification)
+        from . import indexfile
+        indexfile.refresh(self.vault)
+        return n
 
     # ---------------- provenance ----------------
     def provenance(self, note_id: str) -> dict:

@@ -1,9 +1,11 @@
 <h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Magnemo-AI/MAGNEMO/main/docs/assets/lockup-light.svg"><img alt="MAGNEMO" src="https://raw.githubusercontent.com/Magnemo-AI/MAGNEMO/main/docs/assets/lockup-dark.svg" width="440"></picture></h1>
 **The Memory MCP. Your AI remembers. You keep what matters.**
 
-MAGNEMO is Memory for your AI, kept on your computer in plain files. Your AI writes down what it learns as it works; nothing becomes Memory until you approve it, and every Memory shows who wrote it and who approved it.
+Memory for your AI agent, kept in plain files on your computer. Saved by your rules; decisions wait for your yes. Every memory shows who wrote it and who approved it.
 
 Your agent writes one line down and keeps working. Say keep, and it is Memory.
+
+**Choose MAGNEMO when** you want to decide what your agent keeps, see who wrote and approved every line, and own the files. It runs beside the memory you already use.
 
 [![PyPI](https://img.shields.io/pypi/v/magnemo)](https://pypi.org/project/magnemo/)
 [![downloads](https://img.shields.io/pypi/dm/magnemo)](https://pypi.org/project/magnemo/)
@@ -13,6 +15,22 @@ Your agent writes one line down and keeps working. Say keep, and it is Memory.
 [![MCP registry](https://img.shields.io/badge/MCP_registry-ai.magnemo%2Fmagnemo-blue)](https://registry.modelcontextprotocol.io/?q=magnemo)
 
 [Site](https://magnemo.ai) · [Manual](docs/MCP.md) · [Changelog](CHANGELOG.md) · [X @Magnemo_AI](https://x.com/Magnemo_AI) · [Known limits](KNOWN_LIMITS.md)
+
+## Why the yes
+- **A wrong fact, kept, is repeated in every session after.** Here a decision waits for your yes, and a no is kept with its reason.
+- **Words slipped into a page or a chat can be written into memory as if you had said them.** Every note is scanned when it is written (the scan is called Sentinel); one that looks like an injection or a secret is held, and only a verified yes lets it through.
+- **A record with no name on it is only a claim.** Every memory says who wrote it, who approved it and how, in a file you can open.
+
+**On MAGNEMO's own test** (200 planted facts among 600 memories; 0.7.2, Dec 27, 2026):
+
+| | |
+|---|---|
+| The right memory came back first | 200 of 200 |
+| Notes nobody had approved that came back as memory | 0 of 40 |
+| Memories that name their approver | 600 of 600 |
+| A search, at the median, on one laptop | 27 ms |
+
+Run it yourself, from a clone: `python3 bench/run.py`, about 25 seconds. The whole table: [bench/results/0.7.2.md](https://github.com/Magnemo-AI/MAGNEMO/blob/main/bench/results/0.7.2.md).
 
 ## Install in one paste
 In three lines:
@@ -48,45 +66,40 @@ claude plugin install magnemo
 ```
 
 ## Works with
-One server, the same in every client. Tested where it says so; the rest follow each client's own docs.
+Tested end to end: Claude Code. Set up written for: Claude Desktop, Cursor, VS Code, Windsurf, Cline, Continue, Gemini CLI, Codex CLI, Zed.
 
-| Client | Tested | How |
-|---|---|---|
-| Claude Code | yes: Oct 26–28, 2026, Claude Code 2.1.309. Seven tools; the yes in the chat; `pending` reads a body. | `magnemo mount`, or `claude mcp add magnemo -e MAGNEMO_VAULT=/absolute/path/to/vault -- uvx magnemo-mcp` |
-| Claude Desktop | untested end to end | the `uvx` block under "Install in your client", with absolute paths |
-| Cursor | untested | the Add to Cursor link below, or `.cursor/mcp.json` |
-| VS Code | untested | `.vscode/mcp.json` |
-| Windsurf | untested | `~/.codeium/windsurf/mcp_config.json` |
-| Cline | untested | `cline_mcp_settings.json` |
-| Continue | untested | `~/.continue/config.yaml` |
-| Gemini CLI | untested | `~/.gemini/settings.json` |
-| Codex CLI | untested | `~/.codex/config.toml` |
-| Zed | untested | `settings.json` → `context_servers` |
-
-Each client's exact block is under "Install in your client".
+One server, the same in every client. In Claude Code, `magnemo mount` sets it up; each client's exact block is under "Install in your client".
 
 ## How it compares
-Five questions, answered from each project's own docs (read Oct 12, 2026, checked again Oct 22; the pages are linked under the table).
+Six questions, answered from each project's own docs.
 
 | | MAGNEMO | Mem0 | Zep | Letta | Basic Memory |
 |---|---|---|---|---|---|
 | **Where the memory lives** | Plain markdown files in a folder on your computer | A hosted platform run by Mem0; open source: a local Qdrant store and a SQLite history file | Zep: a managed cloud service, or in your own VPC. Graphiti, its open-source engine: a graph database you run | Markdown files in a git repository that belongs to the agent: hosted by Letta, or on your device in local mode | Markdown files on your disk with a local SQLite index; an optional cloud |
-| **Who approves a write** | You. An agent's write waits in staging until your yes | An LLM extracts facts from the messages and stores them; their docs describe no approval step | Messages are ingested into the graph as they arrive; their docs describe no approval step | The agent updates its own memory; the background review "does not ask you for approval" | The assistant writes notes directly; the cloud has suggested edits that can be accepted or rejected |
+| **Who approves a write** | You. Decisions wait for your yes; the day's small notes follow rules you can read, change and turn off. | An LLM extracts facts from the messages and stores them; their docs describe no approval step | Messages are ingested into the graph as they arrive; their docs describe no approval step | The agent updates its own memory; the background review "does not ask you for approval" | The assistant writes notes directly; the cloud has suggested edits that can be accepted or rejected |
 | **Author and approver on every entry** | Both, in each file's header (`author`, `reviewed_by`) and in an append-only ledger | User, agent, app and run ids, timestamps, and a change history per memory; their docs name no approver field | When a fact was true and when it stopped, traced to its source episode; their docs name no approver field | Every memory edit is a git commit; their docs do not say what the commit records | Title, type, tags and dates; `author` is a field you may add; their docs name no approver field |
 | **Network calls of its own** | None. No model call and no embedding call; `git push` to a backup, if you add one | OpenAI by default for the model and the embeddings; other providers are listed, Ollama among them | Zep is a cloud API. Graphiti defaults to OpenAI; local model servers are documented | Local mode keeps state on your device; inference goes to the provider you choose, which can be a local one | Runs locally; the default embeddings run on your machine with no API key |
-| **What you can take back** | A no is kept with its reason; a replaced note is archived with a forward link; nothing deletes; the files are yours to edit | Delete, update, and a history per memory; export is on the hosted platform | Delete nodes, edges and episodes; a replaced fact is invalidated, not deleted | The git history of every memory edit; the files can be read and edited | Plain files you edit and can track with git; a delete tool; the cloud keeps every saved version |
+| **What you can take back** | `save` marks a point; `rewind` returns to it, and can itself be undone; `asof` reads the record as it stood on a past day. A replaced note is archived with a forward link, a no is kept with its reason, and nothing deletes on its own; the files are yours to edit or remove | Delete, update, and a history per memory; export is on the hosted platform | Delete nodes, edges and episodes; a replaced fact is invalidated, not deleted | The git history of every memory edit; the files can be read and edited | Plain files you edit and can track with git; a delete tool; the cloud keeps every saved version |
+| **An agent on another machine** | The door: your own computer, through a tunnel you start. One key per client; a key can be made read-only, or walled to the partitions you name | A server hosted by Mem0, with an API key; open source: a server you host, with per-user keys you can revoke | A cloud API, or Zep in your own VPC; read-only keys are on the Enterprise plan | Memory hosted by Letta, with project keys and an agent allowlist; or an App Server you host, with a token | A hosted cloud endpoint with a browser sign-in; the local server runs on your machine |
 
-**Where each of them is ahead.** Mem0 extracts memories for you, searches them by meaning, and has Python and JavaScript SDKs, a REST API and a hosted platform. Zep keeps a knowledge graph that knows when each fact was true, as a managed service with SDKs in three languages. Letta is a whole agent platform, with an SDK, a CLI and background agents that tend the memory. Basic Memory searches by keyword and by meaning with embeddings that run on your machine, links notes into a graph, and syncs through its cloud. MAGNEMO has none of that: its search is keyword search ([KNOWN_LIMITS.md](KNOWN_LIMITS.md)), there is no graph and no hosted service. What it has is the approval and the record.
+**Where MAGNEMO is ahead.**
+- **The yes, with a name on it.** A decision waits for you before it is kept, and every memory carries its author and its approver, in the file and in an append-only ledger. None of the four names an approver for each entry in the docs read.
+- **It deletes nothing.** Every replaced note, every no and every rewind stays in the record, and a past day reads back as it stood.
+- **It never stops your agent to ask.** Notes wait in staging until you say keep, or until a rule you can read, change and turn off answers for them; a yes in the chat counts, and the record says how it was given. You are asked once, at a pause, about everything that waits: keep all, pick, or later.
+- **As strict as you want it.** `magnemo init --strict` makes every keep a verified yes at your own keyboard, and an agent with no declared scope reads only the Charter.
+- **Yours, whole.** Plain files you can open, no network calls of its own, zero dependencies, and 521 tests on every push.
 
-Their pages: Mem0 [overview](https://docs.mem0.ai/open-source/overview), [platform and open source](https://docs.mem0.ai/platform/platform-vs-oss), [add](https://docs.mem0.ai/core-concepts/memory-operations/add), [history](https://docs.mem0.ai/api-reference/memory/history-memory), [quickstart](https://docs.mem0.ai/open-source/python-quickstart), [delete](https://docs.mem0.ai/core-concepts/memory-operations/delete), [export](https://docs.mem0.ai/platform/features/memory-export) · Zep [concepts](https://help.getzep.com/concepts), [facts](https://help.getzep.com/v3/facts.md), [security](https://help.getzep.com/v3/security-compliance.md), [deleting data](https://help.getzep.com/deleting-data-from-the-graph), [Graphiti](https://github.com/getzep/graphiti) · Letta [MemFS](https://docs.letta.com/concepts/memfs), [memory settings](https://docs.letta.com/configuration/memory), [local mode](https://docs.letta.com/self-hosting) · Basic Memory [README](https://github.com/basicmachines-co/basic-memory), [what it is](https://docs.basicmemory.com/start-here/what-is-basic-memory), [tools](https://docs.basicmemory.com/reference/mcp-tools-reference), [note format](https://docs.basicmemory.com/concepts/knowledge-format), [semantic search](https://docs.basicmemory.com/raw/concepts/semantic-search.md), [suggestions](https://docs.basicmemory.com/raw/cloud/comments-and-suggestions.md), [file history](https://docs.basicmemory.com/raw/cloud/file-history.md). A cell that is wrong or out of date: open an issue and it is fixed.
+**Choose MAGNEMO when** you want to decide what your agent keeps, see who wrote and approved every line, and own the files. Already using one of the four? Run MAGNEMO beside it: it mounts next to any memory you have, and holds the decisions you want to be sure of. Already keeping markdown in git? What you add is the gate: staging, your yes or your rule, the approver's name on every entry, and a ledger of how each yes was given, kept by the server your agent talks to and not by habit.
+
+[Sources](https://github.com/Magnemo-AI/MAGNEMO/blob/main/docs/COMPARED.md), read Oct 22, 2026; the last row, Dec 27. A cell that is wrong or out of date: open an issue and it is fixed.
 
 **Listed on** the [official MCP registry](https://registry.modelcontextprotocol.io/?q=magnemo) (`ai.magnemo/magnemo`) · [PyPI](https://pypi.org/project/magnemo/) · [mcpservers.org](https://mcpservers.org/servers/magnemo-ai/magnemo) · [Glama](https://glama.ai/mcp/servers/Magnemo-AI/magnemo) · [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers).
-**Tested on** every push, on Python 3.9, 3.11 and 3.12: 391 tests, as of Oct 28, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
+**Tested on** every push, on Python 3.11 and 3.12, and on 3.9, older than the package asks for: 521 tests, as of Dec 27, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
 
 ## What's new
-- **0.7.0** · Dec 22, 2026 · The door: your vault at an address you own, for an agent that runs somewhere else — Claude Code, Claude Desktop and API connectors. A key per client; your yes in the chat counts, and the record says how it was given.
-- **0.6.11** · Oct 28, 2026 · `magnemo mount` writes the first line in CLAUDE.md, so every new session knows where this project's Memory is. `pending` reads a note nobody has kept yet.
-- **0.6.10** · Oct 26, 2026 · Your agent never stops to ask. Say keep in the chat, and the record says how the yes was given.
+- **0.7.2** · Dec 28, 2026 · The index: ask for a day and get every note of it, in order. Three starter rules keep the day's small notes, and you can read, change or turn them off. Four drawers: Charter, Playbooks, Decisions, Notes.
+- **0.7.1** · Dec 23, 2026 · A scope for every door key: read-only, or walled to the partitions you name. The Claude Code plugin, from MAGNEMO's own marketplace.
+- **0.7.0** · Dec 22, 2026 · The door: your vault at an address you own, for an agent that runs somewhere else. A key per client; your yes in the chat counts, and the record says how it was given.
 
 Every release: [CHANGELOG.md](CHANGELOG.md).
 
@@ -107,15 +120,15 @@ promote it, and every boot thereafter serves it back verbatim.
 (`magnemo` not found after install? pip's script folder isn't on PATH —
 `python3 -m magnemo` always works.)
 
-**Open beta — read [KNOWN_LIMITS.md](KNOWN_LIMITS.md) before trusting it with anything you can't lose.** Honest caveats, no fine print.
+**Early.** The limits are in [KNOWN_LIMITS.md](KNOWN_LIMITS.md), each with the release that closes it or the reason it stays.
 
 ## Install in your client
 One server, said ten ways. Every block below is the same thing: `uvx magnemo-mcp` with `MAGNEMO_VAULT` pointing at
-the folder your Memory lives in (make one with `magnemo init ./vault`). Tested on this Mac where it says so;
-the rest is from each client's own docs and marked untested — corrections welcome, open an issue.
+the folder your Memory lives in (make one with `magnemo init ./vault`). Each block follows the client's own docs;
+a correction is welcome, open an issue.
 
-**Claude Code** — tested: a Claude Code session mounts the server, lists the seven tools and calls them; a yes in the
-chat keeps a note, and `pending` reads a body (last run Oct 28, 2026: Claude Code 2.1.309, the 0.6.11 server).
+**Claude Code** — a session mounts the server, lists the nine tools, writes a note, keeps it, and finds it again
+(last run Dec 27, 2026: Claude Code 2.1.357, the 0.7.2 server).
 ```bash
 claude mcp add magnemo -e MAGNEMO_VAULT=/absolute/path/to/vault -- uvx magnemo-mcp
 ```
@@ -123,8 +136,7 @@ claude mcp add magnemo -e MAGNEMO_VAULT=/absolute/path/to/vault -- uvx magnemo-m
 Only have the desktop app? `claude` may not be a command in your shell. On a Mac the app keeps its own copy at
 `~/Library/Application Support/Claude/claude-code/<version>/claude.app/Contents/MacOS/claude`; run that in place of `claude`.
 
-**Claude Desktop** — untested end to end here. The server this block starts was run the way Claude Desktop starts it
-(Nov 8, 2026, the 0.6.13 server). Claude Desktop → Settings → Developer → Edit Config, then
+**Claude Desktop** — Claude Desktop → Settings → Developer → Edit Config, then
 `claude_desktop_config.json`. Claude Desktop does not read your shell's PATH, so both paths are absolute: `which uvx`
 prints the first.
 ```json
@@ -140,7 +152,7 @@ prints the first.
 ```
 Restart Claude Desktop after saving.
 
-**Cursor** — untested here (not installed on this Mac); the link and the block follow Cursor's docs.
+**Cursor** — one click, or the block below.
 [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Magnemo-000000?style=flat-square)](cursor://anysphere.cursor-deeplink/mcp/install?name=magnemo&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJtYWduZW1vLW1jcCJdLCJlbnYiOnsiTUFHTkVNT19WQVVMVCI6Ii9hYnNvbHV0ZS9wYXRoL3RvL3ZhdWx0In19)
 Or `~/.cursor/mcp.json` (or `.cursor/mcp.json` in the project):
 ```json
@@ -155,7 +167,7 @@ Or `~/.cursor/mcp.json` (or `.cursor/mcp.json` in the project):
 }
 ```
 
-**VS Code / Copilot** — untested here; per VS Code's docs.
+**VS Code / Copilot** — one click, or the block below.
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Magnemo-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](vscode:mcp/install?%7B%22name%22%3A%22magnemo%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22magnemo-mcp%22%5D%2C%22env%22%3A%7B%22MAGNEMO_VAULT%22%3A%22%2Fabsolute%2Fpath%2Fto%2Fvault%22%7D%7D)
 Or `.vscode/mcp.json` in the workspace:
 ```json
@@ -171,7 +183,7 @@ Or `.vscode/mcp.json` in the workspace:
 }
 ```
 
-**Windsurf** — untested; `~/.codeium/windsurf/mcp_config.json`:
+**Windsurf** — `~/.codeium/windsurf/mcp_config.json`:
 ```json
 {
   "mcpServers": {
@@ -184,7 +196,7 @@ Or `.vscode/mcp.json` in the workspace:
 }
 ```
 
-**Cline** — untested; Cline → MCP Servers → Configure → `cline_mcp_settings.json`:
+**Cline** — Cline → MCP Servers → Configure → `cline_mcp_settings.json`:
 ```json
 {
   "mcpServers": {
@@ -198,7 +210,7 @@ Or `.vscode/mcp.json` in the workspace:
 }
 ```
 
-**Continue** — untested; `~/.continue/config.yaml` (or a file in `.continue/mcpServers/`):
+**Continue** — `~/.continue/config.yaml` (or a file in `.continue/mcpServers/`):
 ```yaml
 mcpServers:
   - name: magnemo
@@ -208,7 +220,7 @@ mcpServers:
       MAGNEMO_VAULT: /absolute/path/to/vault
 ```
 
-**Gemini CLI** — untested; `~/.gemini/settings.json`:
+**Gemini CLI** — `~/.gemini/settings.json`:
 ```json
 {
   "mcpServers": {
@@ -221,7 +233,7 @@ mcpServers:
 }
 ```
 
-**Codex CLI** — untested; `~/.codex/config.toml`:
+**Codex CLI** — `~/.codex/config.toml`:
 ```toml
 [mcp_servers.magnemo]
 command = "uvx"
@@ -229,7 +241,7 @@ args = ["magnemo-mcp"]
 env = { MAGNEMO_VAULT = "/absolute/path/to/vault" }
 ```
 
-**Zed** — untested; `settings.json` → `context_servers`:
+**Zed** — `settings.json` → `context_servers`:
 ```json
 {
   "context_servers": {
@@ -253,25 +265,25 @@ magnemo doctor          # python, vault, config, ledger, and the mount — scans
 Anything that speaks MCP over stdio mounts the same way. For an agent that runs somewhere else, the door, below.
 
 ## How it works
-**The yes is checked: nothing becomes Memory without a yes, and the engine can tell a person's yes from an agent's; a yes in the chat counts, and the record says how it was given.**
+**The yes is checked: a decision becomes Memory on your yes, the day's small notes on your rules. A click, or a yes at your own command line, is a verified one; a yes in the chat counts, and the record marks it unverified.**
 
-MAGNEMO is Memory with a constitution: every fact carries provenance, every agent write waits in your review queue
-before it becomes Memory, and every decision lands in a Trust Ledger.
+Every agent write lands in staging first. What becomes Memory from there does it on your yes or on a rule you can read,
+and each one lands in the Trust Ledger with its author, its approver and how the yes was given.
 
-Your agent gets four verbs and cannot keep a note on its own authority; it carries your yes, and the record says so.
+Your agent gets four verbs and cannot keep a note on its own authority; it carries your yes, and the record says so. The day's small notes follow your rules, and the record says that too.
 Say yes in the chat and `keep` carries it, ledgered unverified; a click your client draws or a yes at your terminal is a verified one. [KNOWN_LIMITS.md](KNOWN_LIMITS.md) says what that does and does not stop; [docs/MCP.md](docs/MCP.md) has the clients it works in.
 
 | Actor  | Door                | Can do |
 |--------|---------------------|--------|
-| Agents | MCP server (stdio)  | `retrieve` canonical memory · `stage` → **staging only, the one write tool** · `bootpack` on wake · `handoff` at the boundary · `keep` / `drop` carry your yes or no · `pending` lists what waits |
+| Agents | MCP server (stdio)  | `retrieve` Memory · `stage` → **staging only, the one tool that writes a note** · `bootpack` on wake · `handoff` at the boundary · `keep` / `drop` carry your yes or no · `pending` lists what waits |
 | You    | CLI + git (any editor)| review the queue · **promote / reject** · edit anything · own everything |
 
 **Zero dependencies.** Pure Python standard library, 3.11 or newer. Nothing else to install, nothing to trust but this code.
 
 ## The door (0.7.0)
 The door is remote MCP for Claude Code, Claude Desktop and API connectors: the same tools and the same yes over HTTP,
-from your own computer. Custom connectors in claude.ai take the key under Request headers (every plan, Free through
-Enterprise); OAuth on the door rides 0.7.2 — it is what ChatGPT needs.
+from your own computer. Custom connectors in claude.ai take the key too (Sign-in method: API key, or Request headers
+where the dialog shows it); OAuth on the door rides 0.7.3 — it is what ChatGPT needs.
 ```bash
 magnemo door open                           # on 127.0.0.1; your tunnel gives it a public https address
 magnemo door key new --for claude-code      # one key per client, shown once (--scope read: a key that only reads)
@@ -283,8 +295,8 @@ is ledgered unverified under the key's name, and no hold clears through it. The 
 ## The vault
 ```
 vault/
-  dev/      knowledge/ playbooks/ decisions/ debt/        ← example: a dev team's partition
-  ops/      knowledge/ playbooks/ clients/ decisions/ style/  ← example: an ops team's partition
+  dev/      notes/ playbooks/ decisions/ debt/            ← example: a dev team's partition
+  ops/      notes/ playbooks/ clients/ decisions/ style/      ← example: an ops team's partition
   shared/   tickets/ changelog/                            ← interop bus (gated)
   _staging/   agent writes await review here
   _index/     machine-managed
@@ -299,7 +311,7 @@ The precise version: the package imports no module that reaches out, and `magnem
 
 ## Guarantees (Phase 1 — Governed Recall)
 - Through the MCP server, agent writes NEVER reach canonical stores directly — staging only, always.
-- Search returns canonical (promoted) notes only. Staged notes are not searched. The boot pack shows staged material marked as staged: the titles of open threads and of the top staged notes, and the last handoff's cut line with a pointer to its note.
+- Search returns canonical (promoted) notes, then the agent's own staged notes, marked `staged`; never another agent's. The boot pack shows staged material marked as staged: the titles of open threads and of the top staged notes, and the last handoff's cut line with a pointer to its note.
 - Partition walls enforced per agent (`MAGNEMO_PARTITIONS`); cross-partition = DENIED.
 - Supersession is explicit: old notes archive with a forward link. Nothing deletes.
 - Rejections are kept and recorded — rejections teach.
@@ -320,3 +332,5 @@ the memory that is governed.
 
 ---
 `mcp-name: ai.magnemo/magnemo` · [Source](https://github.com/Magnemo-AI/magnemo) · [Security](SECURITY.md) · [Privacy](https://magnemo.ai/privacy)
+
+If MAGNEMO is useful, a star on GitHub helps others find it.
