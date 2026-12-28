@@ -1,5 +1,9 @@
 # Changelog
 
+## The plugin, 0.7.2.1 — LOCKED TO 0.7.2
+- The Claude Code plugin starts `magnemo-mcp` 0.7.2, from its own `uv.lock` (each package by version and hash). The engine
+  and the packages are 0.7.2, unchanged.
+
 ## 0.7.2 — THE INDEX
 - **Four drawers.** Charter · Playbooks · Decisions · Notes, in every partition. `notes` is the new name of `knowledge`; the
   old word still works everywhere, and nothing on disk moves.

@@ -5,7 +5,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from magnemo.firstline import FIRST_LINE
 
-SERVER = "0.7.1"                  # the engine the plugin is locked to: PyPI's, so it moves after a carry, never before
+SERVER = "0.7.2"                  # the engine the plugin is locked to: PyPI's, so it moves after a carry, never before
 PLUGIN = SERVER + ".1"            # the plugin's directory form: the same server, started from a lock
 
 BASE = next((b for b in (ROOT, os.path.join(ROOT, "registry", "public-root"))
