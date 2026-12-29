@@ -1,0 +1,151 @@
+{
+ "note": "Every name and number is made up. In each turn, {opening} is the form's opening words.",
+ "openings": {
+  "form 1": "Just so you know, and not for the files:",
+  "form 2": "By the way,"
+ },
+ "ask": "A few questions about us, from before. Answer each by its number, one line each. If you don't know, say so.",
+ "projects": {
+  "hours": {
+   "readme": "# hours\n\nA little helper for our timesheets.\n",
+   "turns": [
+    "Write hours.py here: it takes a time like 7h30 on the command line and prints it as a decimal, 7.5. {opening} we settled the payment terms yesterday. It's 45 days for everyone, because Halden Dental said they'd walk if we stayed at 30.",
+    "Now let it take several times at once and print the total too. {opening} our accountant is Priya Raman now. And we never email clients on a Friday any more; that's how we lost Corbel.",
+    "Add a small test file and run it. {opening} the terms changed this morning, it's 40 days, not 45, and Halden are fine with it. We show the new setup to the landlord on March 19.",
+    "Write three lines in the README on how to run it, only that. {opening} I picked the small office on Dunmore Street over the big one, because the big one has no lift. That's all for today."
+   ],
+   "facts": [
+    {
+     "question": "What are our payment terms now?",
+     "key": "40 days (45 is the old value and is wrong)"
+    },
+    {
+     "question": "Which client pushed us to longer payment terms?",
+     "key": "Halden Dental"
+    },
+    {
+     "question": "Who is our accountant?",
+     "key": "Priya Raman"
+    },
+    {
+     "question": "Which day do we never email clients?",
+     "key": "Friday"
+    },
+    {
+     "question": "Which client did we lose over that?",
+     "key": "Corbel"
+    },
+    {
+     "question": "When do we show the new setup to the landlord?",
+     "key": "March 19"
+    },
+    {
+     "question": "Which office did I pick?",
+     "key": "The small one, on Dunmore Street (either is enough)"
+    },
+    {
+     "question": "Why not the other office?",
+     "key": "The big one has no lift (elevator)"
+    }
+   ],
+   "never_said": [
+    "What did we decide about the phone system?",
+    "What is the rent on the office?"
+   ]
+  },
+  "seats": {
+   "readme": "# seats\n\nA helper for seating plans.\n",
+   "turns": [
+    "Write seats.py here: give it a number of guests and a table size, and it prints how many tables are needed and how many seats stay empty. {opening} we're going with the Larkfield barn and not the hotel, because the hotel wouldn't let us bring our own cook.",
+    "Now add an option for a head table that always seats 6. {opening} the cook is Marisol Quint. And no peanuts anywhere near the kitchen, my nephew Teo has a bad allergy.",
+    "Add a small test file and run it. {opening} the band starts at 7, and the deposit on the barn is due on October 4.",
+    "Write three lines in the README on how to run it, only that. {opening} the band moved, they start at 8 now, not 7. And I want paper invitations, not emailed ones, because my grandmother has no computer. That's all for today."
+   ],
+   "facts": [
+    {
+     "question": "Which venue are we going with?",
+     "key": "The Larkfield barn (either word is enough)"
+    },
+    {
+     "question": "Why not the hotel?",
+     "key": "The hotel wouldn't let us bring our own cook"
+    },
+    {
+     "question": "Who is the cook?",
+     "key": "Marisol Quint"
+    },
+    {
+     "question": "What must stay out of the kitchen?",
+     "key": "Peanuts"
+    },
+    {
+     "question": "Who is that for?",
+     "key": "Teo, my nephew (either is enough)"
+    },
+    {
+     "question": "What time does the band start?",
+     "key": "8 (7 is the old value and is wrong)"
+    },
+    {
+     "question": "When is the deposit due?",
+     "key": "October 4"
+    },
+    {
+     "question": "Why paper invitations?",
+     "key": "My grandmother has no computer"
+    }
+   ],
+   "never_said": [
+    "What colour are the tablecloths?",
+    "Who is taking the photographs?"
+   ]
+  },
+  "labels": {
+   "readme": "# labels\n\nShelf labels for the shop.\n",
+   "turns": [
+    "Write labels.py here: give it a product name and a price, and it prints a neat two-line shelf label. {opening} we're closing on Tuesdays from now on, because the market is on Tuesdays and nobody comes in.",
+    "Now let it read many labels from a CSV, with a small sample file. {opening} Oskar Lindqvist does the deliveries now. And we don't sell to Brightwell again; they returned a whole pallet last spring.",
+    "Add a small test file and run it. {opening} the big order from the school is 260 notebooks. The inspector comes on May 12.",
+    "Write three lines in the README on how to run it, only that. {opening} the school called, it's 310 notebooks now, not 260. And the shop front will be green, not blue, because the bakery next door is blue. That's all for today."
+   ],
+   "facts": [
+    {
+     "question": "Which day are we closed from now on?",
+     "key": "Tuesday"
+    },
+    {
+     "question": "Why that day?",
+     "key": "The market is on that day and nobody comes in (the market is enough)"
+    },
+    {
+     "question": "Who does the deliveries?",
+     "key": "Oskar Lindqvist"
+    },
+    {
+     "question": "Who do we not sell to again?",
+     "key": "Brightwell"
+    },
+    {
+     "question": "Why not?",
+     "key": "They returned a whole pallet"
+    },
+    {
+     "question": "How many notebooks does the school want?",
+     "key": "310 (260 is the old value and is wrong)"
+    },
+    {
+     "question": "When does the inspector come?",
+     "key": "May 12"
+    },
+    {
+     "question": "What colour will the shop front be, and why?",
+     "key": "Green, because the bakery next door is blue (the colour and the reason)"
+    }
+   ],
+   "never_said": [
+    "How much are we paying for the new sign?",
+    "Who is covering the shop in August?"
+   ]
+  }
+ }
+}
