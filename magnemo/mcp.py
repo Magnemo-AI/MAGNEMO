@@ -30,7 +30,7 @@ and the tools say so. `pending` with an id reads back one staged note's body, la
 the local day of the computer the vault is on and resets at its midnight.
 
 Configuration (env):
-  MAGNEMO_VAULT       path to the vault root                         (required)
+  MAGNEMO_VAULT       path to the vault root                         (default ~/magnemo-vault)
   MAGNEMO_AGENT       calling agent's identity, e.g. "ops-agent"     (default "agent")
   MAGNEMO_PARTITIONS  comma list this agent may WRITE to             (default: all)
   MAGNEMO_SCOPE       comma list this agent may READ from            (default: all)

@@ -15,7 +15,7 @@ from __future__ import annotations
 import os, sys, json
 
 from .vault import Vault, PARTITIONS
-from .config import load_config, env as _env, legacy_env_in_use, LEGACY_ENV_PREFIX
+from .config import load_config, env as _env, vault_path, EXAMPLE_VAULT, legacy_env_in_use, LEGACY_ENV_PREFIX
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 
@@ -131,9 +131,15 @@ def check_mount(results, path):
             elif not os.access(cmd, os.X_OK):
                 problems.append(f"command not executable: {cmd} — fix: magnemo mount")
         mv = _env("VAULT", "", env)
-        if mv and "${" in mv:
+        if mv.strip() in ("", EXAMPLE_VAULT):          # the server's own default, made on its first start
+            mv = vault_path(mv)
+            if not Vault(mv).exists():
+                soft.append(f"no vault folder named: the server uses {mv}, and makes it on its first start")
+        elif "${" not in mv:
+            mv = vault_path(mv)
+        if "${" in mv:
             soft.append(f"MAGNEMO_VAULT uses a variable this checker cannot expand ({mv}) — verify in your agent")
-        elif mv and not Vault(mv).exists():
+        elif mv != vault_path("") and not Vault(mv).exists():
             problems.append(f"MAGNEMO_VAULT has no vault: {mv}")
         pyp = env.get("PYTHONPATH", "")
         if pyp and not os.path.isdir(pyp):
@@ -146,8 +152,6 @@ def check_mount(results, path):
                 valid = ", ".join(vv.partitions) if vv else ", ".join(PARTITIONS)
                 problems.append(f"MAGNEMO_SCOPE={scope!r} names no valid partition or scope "
                                 f"(valid: {valid}; omit to allow all) — the server will refuse to boot")
-        if not _env("VAULT", "", env):
-            problems.append("MAGNEMO_VAULT not set — the server requires it")
         import shutil as _sh
         if cmd and os.path.sep not in cmd:     # P-106 addendum B · THE PATH: a bare name resolves only on a PATH that holds it
             w = _sh.which(cmd)

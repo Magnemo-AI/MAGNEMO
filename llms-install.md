@@ -7,7 +7,7 @@ markdown files in a folder the user owns. Needs Python 3.11 or newer.
    `magnemo` command and the `magnemo-mcp` server. `uvx magnemo-mcp` also works without a prior install.
 2. Make a vault — ask the user which folder, or use `./vault` in the project: `magnemo init ./vault`.
 3. Register the server with the client. Every client takes the same stdio server:
-   command `uvx`, args `["magnemo-mcp"]`, env `MAGNEMO_VAULT` = the absolute path of that vault folder.
+   command `uvx`, args `["magnemo-mcp"]`, env `MAGNEMO_VAULT` = the absolute path of that vault folder (with none, the server uses `~/magnemo-vault`).
    The README's "Install in your client" section has the exact block for Claude Code, Claude Desktop, Cursor, VS Code,
    Windsurf, Cline, Continue, Gemini CLI, Codex CLI and Zed. For Cline: `cline_mcp_settings.json`, the `mcpServers`
    block from the README, `disabled: false`.

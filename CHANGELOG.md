@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2.1 — ONE CLICK
+- **A vault folder is made for you when none is named.** The server uses `magnemo-vault` in your home folder, and says so in its log.
+  Before, it stopped. A `MAGNEMO_VAULT` you set is used as it was, and one that starts with `~` now works.
+- Fixed: the one-click buttons for Cursor and VS Code carried the example path `/absolute/path/to/vault`, and the server
+  stopped on it. The buttons name no folder now, and a server set up with the old ones uses the home folder too.
+- A folder the server cannot write to gets one plain line, not a traceback.
+- Fixed: a link in the manual that led nowhere.
+
 ## The plugin, 0.7.2.1 — LOCKED TO 0.7.2
 - The Claude Code plugin starts `magnemo-mcp` 0.7.2, from its own `uv.lock` (each package by version and hash). The engine
   and the packages are 0.7.2, unchanged.

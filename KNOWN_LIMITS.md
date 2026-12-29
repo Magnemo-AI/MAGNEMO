@@ -1,4 +1,4 @@
-# Known limits (0.7.2)
+# Known limits (0.7.2.1)
 
 What MAGNEMO does not do, or does only so far. Each limit says the release that closes it, or that it is by design and why.
 Where neither is true yet, it says no release is named.

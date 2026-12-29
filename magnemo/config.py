@@ -29,6 +29,17 @@ def env(name: str, default=None, environ=None):
     return default if v is None else v
 
 
+DEFAULT_VAULT = os.path.join("~", "magnemo-vault")
+EXAMPLE_VAULT = "/absolute/path/to/vault"        # the setup blocks' own example, and what 0.7.2's one-click buttons wrote
+
+
+def vault_path(raw) -> str:
+    """The folder a MAGNEMO_VAULT names for the server. Not set, or still the setup blocks' example: `magnemo-vault` in the
+    person's home folder. A leading ~ is the home folder (a client's JSON has no shell to expand it)."""
+    raw = (raw or "").strip()
+    return os.path.expanduser(DEFAULT_VAULT if raw in ("", EXAMPLE_VAULT) else raw)
+
+
 def legacy_env_in_use(environ=None) -> list:
     """Every MEMOS_* setting present (in a process env or a mount's env dict) —
     the doctor names them once so they get renamed before 0.7."""

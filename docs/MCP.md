@@ -15,7 +15,7 @@ pending(note?)                         read   → what waits for the person's ke
 ```
 
 **The agent cannot keep a note on its own authority; it carries your yes, and the record says so.** Where a rule is in
-force, the rule answers for today's small notes, and the record says that too ([below](#the-index-p-113)). `keep` is for one
+force, the rule answers for today's small notes, and the record says that too ([below](#the-index)). `keep` is for one
 moment: the person has said yes to this note, in their own words, in this conversation. The ledger writes that yes
 `chat-text:<client> · unverified`, because over MCP the engine cannot tell the person's keyboard from the model's
 tool call. It counts half in the Trust Ledger, at most 50 a day are kept this way (`chat_keeps_per_day`; the day is the
@@ -42,7 +42,7 @@ takes the same shape):
 
 | env | meaning | default |
 |---|---|---|
-| `MAGNEMO_VAULT` | vault root (created if missing) | **required** |
+| `MAGNEMO_VAULT` | vault root (created if missing) | `~/magnemo-vault` |
 | `MAGNEMO_AGENT` | identity stamped on every stage/handoff/receipt | `agent` |
 | `MAGNEMO_SCOPE` | partitions this agent may **read** (retrieve / bootpack) — the scope wall | all |
 | `MAGNEMO_PARTITIONS` | partitions this agent may **stage into** | all |
@@ -195,7 +195,7 @@ unmount` removes it. Claude Desktop reads no project file first: put the same wo
 The boot pack carries it in one sentence under its title. `mount` writes the absolute path of the server it found;
 `doctor` checks that path, and checks only MAGNEMO's own entries; any other server is listed and left unchecked.
 
-## THE INDEX (P-113)
+## THE INDEX
 
 **The record form.** `stage` asks first for a `verb`: `agreed · decided · built · said · quoted · asked · changed · set-aside` (left
 out: the note is accepted and marked `unsaid`). `when` is the time it happened, if not now; `quotes` are exact words and

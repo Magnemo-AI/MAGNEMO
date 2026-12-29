@@ -7,7 +7,7 @@ the only tool surface. Least privilege is enforced here: only tools DECLARED by
 tool by accident.
 
 Configuration (env):
-  MAGNEMO_VAULT       path to the vault root                 (required)
+  MAGNEMO_VAULT       path to the vault root                 (default ~/magnemo-vault)
   MAGNEMO_AGENT       calling agent's identity, e.g. "ops-agent"   (default "agent")
   MAGNEMO_PARTITIONS  comma list this agent may WRITE to     (default: all)
 """
@@ -16,7 +16,7 @@ import sys, os, json, traceback, time, threading, queue, collections
 from .vault import Vault, PARTITIONS
 from .governance import Governance
 from .search import Index
-from .config import env
+from .config import env, vault_path, EXAMPLE_VAULT
 from . import __version__
 
 PROTOCOL_FALLBACK = "2025-06-18"
@@ -28,13 +28,18 @@ SERVER_INFO = {"name": "magnemo", "title": "MAGNEMO — Persistent Memory for AI
 
 class Server:
     def __init__(self):
-        root = env("VAULT")
-        if not root:
-            sys.stderr.write("MAGNEMO_VAULT env var is required\n")
-            sys.exit(2)
+        said = (env("VAULT") or "").strip()
+        root = vault_path(said)
+        if said in ("", EXAMPLE_VAULT):
+            sys.stderr.write(f"[magnemo] no vault folder named: using {root}. Set MAGNEMO_VAULT to use another.\n")
         self.vault = Vault(root)
         if not self.vault.exists():
-            self.vault.init()
+            try:
+                self.vault.init()
+            except OSError as e:
+                sys.stderr.write(f"[magnemo] cannot make a vault at {root}: {e.strerror}. "
+                                 "Set MAGNEMO_VAULT to a folder you can write to.\n")
+                sys.exit(2)
             from . import cabinet, rules
             rules.begin(self.vault, True)                # P-113 §3: a vault the server makes starts with the rules too
             cabinet.stage_starter_charter(self.vault)    # P-107: and with the starter Charter, whose first lines say so

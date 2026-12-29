@@ -87,16 +87,17 @@ Six questions, answered from each project's own docs.
 - **It deletes nothing.** Every replaced note, every no and every rewind stays in the record, and a past day reads back as it stood.
 - **It never stops your agent to ask.** Notes wait in staging until you say keep, or until a rule you can read, change and turn off answers for them; a yes in the chat counts, and the record says how it was given. You are asked once, at a pause, about everything that waits: keep all, pick, or later.
 - **As strict as you want it.** `magnemo init --strict` makes every keep a verified yes at your own keyboard, and an agent with no declared scope reads only the Charter.
-- **Yours, whole.** Plain files you can open, no network calls of its own, zero dependencies, and 521 tests on every push.
+- **Yours, whole.** Plain files you can open, no network calls of its own, zero dependencies, and 527 tests on every push.
 
 **Choose MAGNEMO when** you want to decide what your agent keeps, see who wrote and approved every line, and own the files. Already using one of the four? Run MAGNEMO beside it: it mounts next to any memory you have, and holds the decisions you want to be sure of. Already keeping markdown in git? What you add is the gate: staging, your yes or your rule, the approver's name on every entry, and a ledger of how each yes was given, kept by the server your agent talks to and not by habit.
 
 [Sources](https://github.com/Magnemo-AI/MAGNEMO/blob/main/docs/COMPARED.md), read Oct 22, 2026; the last row, Dec 27. A cell that is wrong or out of date: open an issue and it is fixed.
 
 **Listed on** the [official MCP registry](https://registry.modelcontextprotocol.io/?q=magnemo) (`ai.magnemo/magnemo`) · [PyPI](https://pypi.org/project/magnemo/) · [mcpservers.org](https://mcpservers.org/servers/magnemo-ai/magnemo) · [Glama](https://glama.ai/mcp/servers/Magnemo-AI/magnemo) · [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers).
-**Tested on** every push, on Python 3.11 and 3.12, and on 3.9, older than the package asks for: 521 tests, as of Dec 27, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
+**Tested on** every push, on Python 3.11 and 3.12, and on 3.9, older than the package asks for: 527 tests, as of Dec 28, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
 
 ## What's new
+- **0.7.2.1** · The one-click buttons work with nothing to fill in: with no folder named, your Memory goes in `magnemo-vault` in your home folder.
 - **0.7.2** · Dec 28, 2026 · The index: ask for a day and get every note of it, in order. Three starter rules keep the day's small notes, and you can read, change or turn them off. Four drawers: Charter, Playbooks, Decisions, Notes.
 - **0.7.1** · Dec 23, 2026 · A scope for every door key: read-only, or walled to the partitions you name. The Claude Code plugin, from MAGNEMO's own marketplace.
 - **0.7.0** · Dec 22, 2026 · The door: your vault at an address you own, for an agent that runs somewhere else. A key per client; your yes in the chat counts, and the record says how it was given.
@@ -124,8 +125,9 @@ promote it, and every boot thereafter serves it back verbatim.
 
 ## Install in your client
 One server, said ten ways. Every block below is the same thing: `uvx magnemo-mcp` with `MAGNEMO_VAULT` pointing at
-the folder your Memory lives in (make one with `magnemo init ./vault`). Each block follows the client's own docs;
-a correction is welcome, open an issue.
+the folder your Memory lives in (make one with `magnemo init ./vault`). Name no folder and the server uses
+`magnemo-vault` in your home folder, and makes it the first time it starts; the one-click buttons do that. Each block
+follows the client's own docs; a correction is welcome, open an issue.
 
 **Claude Code** — a session mounts the server, lists the nine tools, writes a note, keeps it, and finds it again
 (last run Dec 27, 2026: Claude Code 2.1.357, the 0.7.2 server).
@@ -153,7 +155,7 @@ prints the first.
 Restart Claude Desktop after saving.
 
 **Cursor** — one click, or the block below.
-[![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Magnemo-000000?style=flat-square)](cursor://anysphere.cursor-deeplink/mcp/install?name=magnemo&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJtYWduZW1vLW1jcCJdLCJlbnYiOnsiTUFHTkVNT19WQVVMVCI6Ii9hYnNvbHV0ZS9wYXRoL3RvL3ZhdWx0In19)
+[![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Magnemo-000000?style=flat-square)](cursor://anysphere.cursor-deeplink/mcp/install?name=magnemo&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJtYWduZW1vLW1jcCJdfQ==)
 Or `~/.cursor/mcp.json` (or `.cursor/mcp.json` in the project):
 ```json
 {
@@ -168,7 +170,7 @@ Or `~/.cursor/mcp.json` (or `.cursor/mcp.json` in the project):
 ```
 
 **VS Code / Copilot** — one click, or the block below.
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Magnemo-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](vscode:mcp/install?%7B%22name%22%3A%22magnemo%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22magnemo-mcp%22%5D%2C%22env%22%3A%7B%22MAGNEMO_VAULT%22%3A%22%2Fabsolute%2Fpath%2Fto%2Fvault%22%7D%7D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Magnemo-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](vscode:mcp/install?%7B%22name%22%3A%22magnemo%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22magnemo-mcp%22%5D%7D)
 Or `.vscode/mcp.json` in the workspace:
 ```json
 {
