@@ -97,7 +97,7 @@ Six questions, answered from each project's own docs.
 **Tested on** every push, on Python 3.11 and 3.12, and on 3.9, older than the package asks for: 527 tests, as of Dec 28, 2026 ([the runs](https://github.com/Magnemo-AI/magnemo/actions/workflows/test.yml)).
 
 ## What's new
-- **0.7.2.1** · The one-click buttons work with nothing to fill in: with no folder named, your Memory goes in `magnemo-vault` in your home folder.
+- **0.7.2.1** · Dec 29, 2026 · The one-click buttons work with nothing to fill in: with no folder named, your Memory goes in `magnemo-vault` in your home folder.
 - **0.7.2** · Dec 28, 2026 · The index: ask for a day and get every note of it, in order. Three starter rules keep the day's small notes, and you can read, change or turn them off. Four drawers: Charter, Playbooks, Decisions, Notes.
 - **0.7.1** · Dec 23, 2026 · A scope for every door key: read-only, or walled to the partitions you name. The Claude Code plugin, from MAGNEMO's own marketplace.
 - **0.7.0** · Dec 22, 2026 · The door: your vault at an address you own, for an agent that runs somewhere else. A key per client; your yes in the chat counts, and the record says how it was given.
