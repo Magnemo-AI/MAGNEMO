@@ -104,6 +104,17 @@ def _find_charter(canon: list, tag: str):
     return hits[0] if hits else None
 
 
+def _inside(vault: Vault, subject, wall: tuple) -> bool:
+    """Is this ledger line's subject a note, and does that note sit inside the wall? Anything else is not shown."""
+    s = str(subject or "")
+    if not s or os.path.basename(s) != s:
+        return False
+    try:
+        return vault.read(s).partition in wall
+    except (OSError, ValueError):
+        return False
+
+
 def scorecard_lines(vault: Vault, actor: str, as_of: str, cfg: dict, entries: list) -> list:
     """YOUR AUTONOMY: the booting actor's own levels, one line per class,
     at ledger time. The agent always knows its own level (P-02 B4)."""
@@ -136,11 +147,14 @@ def scorecard_lines(vault: Vault, actor: str, as_of: str, cfg: dict, entries: li
 
 def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
              cfg: dict | None = None, codex_source=None, actor: str | None = None,
-             charter_only: bool = False) -> str:
+             charter_only: bool = False, wall: tuple | None = None) -> str:
     """Render the boot pack. Pure: same state in, same bytes out. With
     `actor`, the pack also carries that actor's own autonomy scorecard.
     `charter_only` (P-108 §1.2, a strict vault's unscoped agent): the Charter
-    and the line that says why, nothing else."""
+    and the line that says why, nothing else. `wall` (0.7.2.2): the partitions
+    this agent may read, when that is not all of them. Below the Charter, only
+    what sits inside the wall is served: no other partition's handoff, ledger
+    line or excerpt, no save's name, and no codex file."""
     if cls not in CLASSES:
         raise ValueError(f"unknown boot class: {cls} (worker|partner)")
     if scope is not None and scope not in vault.partitions:
@@ -149,6 +163,7 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     bp = cfg["bootpack"]
     canon_all = vault.canonical()                    # charter search is vault-wide
     canon = vault.canonical(scope) if scope else canon_all
+    liftable = canon_all if wall is None else [n for n in canon_all if n.partition in wall]   # what an excerpt may be lifted from
     staged = [n for n in vault.staged() if n.status == "staged"]
     if scope:
         staged = [n for n in staged if n.partition == scope]
@@ -209,7 +224,9 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
 
     # ---- 1b · EXCERPTS — lifted verbatim from canonical notes (vault-sourced: restores boot identically) ----
     for ex in bp.get("excerpts") or []:
-        src = next((n for n in canon_all if n.title == ex.get("note")), None)
+        src = next((n for n in liftable if n.title == ex.get("note")), None)
+        if src is None and wall is not None:         # outside the wall, or not there: a walled boot says neither
+            continue
         L.append(f"## {ex.get('title', ex.get('note', 'EXCERPT'))}")
         L.append("")
         if src is None:
@@ -221,7 +238,9 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     # ---- 1c · PARTNER EXCERPTS — partner class only: the fuller read (e.g. the whole codex) ----
     if cls == "partner":
         for ex in bp.get("partner_excerpts") or []:
-            src = next((n for n in canon_all if n.title == ex.get("note")), None)
+            src = next((n for n in liftable if n.title == ex.get("note")), None)
+            if src is None and wall is not None:
+                continue
             L.append(f"## {ex.get('title', ex.get('note', 'EXCERPT'))}")
             L.append("")
             if src is None:
@@ -231,7 +250,7 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
             L.append("")
 
     # ---- 2 · RELATIONSHIP LAYER — partner only, codex-sourced ----
-    if cls == "partner":
+    if cls == "partner" and wall is None:            # the codex is one file for the whole vault, in no partition
         src = codex_source if codex_source is not None \
             else (lambda: default_codex_source(vault.root, cfg))
         codex = src()
@@ -323,11 +342,11 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     if cfg.get("strict") is True:                         # P-108 §1.2: the agent says what waits; it never calls keep
         from .config import STRICT_LINE
         L.append(STRICT_LINE.format(id="<id>") + ". Tell the person which notes wait; do not call keep.")
-    since = cabinet.since_line(vault, ledger.entries(), desk.counts(queue))   # P-107 · THE MARK
+    since = cabinet.since_line(vault, ledger.entries(), desk.counts(queue)) if wall is None else ""   # P-107 · THE MARK
     if since:
         L.append(since)
-    saves = cabinet.saves_line(vault, ledger.entries())   # P-109 · THE SAVE POINT: newest first
-    if saves:
+    saves = cabinet.saves_line(vault, ledger.entries()) if wall is None else ""   # P-109 · THE SAVE POINT: newest first
+    if saves:                                             # a save is the whole vault's, and so are its name and its count
         L.append(saves)
     held = [n for n in queue if desk.is_held(n)]
     if held:                                              # P-74b: the alarm, one line, never withheld
@@ -344,6 +363,8 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     L.append("## LAST HANDOFF")
     L.append("")
     bounds = _handoff.entries(vault)
+    if wall is not None:                                  # 0.7.2.2: a walled agent inherits its own partitions' boundary
+        bounds = [e for e in bounds if _handoff.partition_of(vault, e) in wall]
     if not bounds:
         L.append("*(no boundary recorded yet — hand off at ~90%, do not ride to the wall)*")
     else:
@@ -362,6 +383,8 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
 
     # ---- 7 · LEDGER TAIL ----
     tail_n = int(bp["ledger_tail"])
+    if wall is not None:                                  # 0.7.2.2: only the lines about a note inside the wall
+        entries = [e for e in entries if _inside(vault, e.get("subject"), wall)]
     total = len(entries)
     entries = entries[-tail_n:]
     L.append(f"## LEDGER TAIL (last {len(entries)} of {total})")

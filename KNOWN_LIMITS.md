@@ -1,4 +1,4 @@
-# Known limits (0.7.2.1)
+# Known limits (0.7.2.2)
 
 What MAGNEMO does not do, or does only so far. Each limit says the release that closes it, or that it is by design and why.
 Where neither is true yet, it says no release is named.
@@ -78,7 +78,7 @@ Where neither is true yet, it says no release is named.
 - **A key in a client's settings is a secret you guard.** It is shown once and kept here only as its hash. `magnemo door
   key revoke <name>` ends one; `magnemo door close` ends them all. By design.
 - **A key's scope is what it was made with.** A key made before 0.7.1 reads and stages on every partition: make it again to
-  narrow it. A handoff's own note lands in the vault's default partition, whatever the key's partitions. By design.
+  narrow it. Its handoff is filed in its own partition, and a rewind is not its to carry. By design.
 - **The door is open only while your computer is.** It is a process on your machine, and it closes when the machine
   sleeps. By design. A quick tunnel's address changes each time it starts; a fixed address closes that in 0.7.3.
 - **A client that needs OAuth cannot use the door yet.** ChatGPT is one; it closes in 0.7.3. claude.ai takes the key

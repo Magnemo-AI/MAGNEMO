@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.2.2 — THE WALL
+- **Fixed: an agent limited to some partitions was shown lines from the others.** This is about a door key made with
+  `--partitions` and an agent started with `MAGNEMO_SCOPE`. At the start of a session it could read what the last handoff
+  left undone, the last lines of the ledger (note ids, which carry their titles, and the reasons given for a yes or a no)
+  and the names of your saves, whatever partition they came from. For door keys this was so from 0.7.1, when
+  `--partitions` came; for `MAGNEMO_SCOPE`, in every earlier release. Now it reads only what is inside its partitions.
+- **Fixed: such an agent, if it could write, could carry a change past its partitions.** A yes to its question at a
+  handoff also kept notes from the others, a rewind moved notes in all of them, and a note could replace one elsewhere.
+  Now each stops at the wall. A rewind is yours, at your own terminal.
+- Its handoff is filed in its own partition, and its next session starts from it.
+- An agent with no limits set sees what it saw before. A test now calls every tool through a limited key.
+
 ## 0.7.2.1 — ONE CLICK
 - **A vault folder is made for you when none is named.** The server uses `magnemo-vault` in your home folder, and says so in its log.
   Before, it stopped. A `MAGNEMO_VAULT` you set is used as it was, and one that starts with `~` now works.

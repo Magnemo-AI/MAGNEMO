@@ -35,9 +35,11 @@ def _path(vault: Vault) -> str:
 
 def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
            actor: str = "operator", when: str = "", source: str = "",
-           body_extra: str = "") -> dict:
+           body_extra: str = "", partition: str = "") -> dict:
     """Append one boundary-telemetry entry (append-only) AND stage a
-    provenance-complete handoff note. Returns the ledger entry."""
+    provenance-complete handoff note. Returns the ledger entry. `partition`
+    (0.7.2.2): the writer's own, for an agent walled to it; without one the
+    note lands where the vault's own notes do."""
     try:
         usage_pct = float(usage_pct)
     except (TypeError, ValueError):
@@ -53,6 +55,9 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
     from . import trust
     levels = trust.levels_summary(trust.scorecard(vault, actor, as_of=trust.ledger_time(vault)))
     gov = Governance(vault)
+    part, store = vault.default_target((partition, "notes") if partition else ("dev", "notes"))
+    if partition and part != partition:              # a partition with no notes store: its first one
+        part, store = partition, vault.stores[partition][0]
     note = gov.agent_write(
         title=f"Handoff at {usage_pct:g}% ({trigger})",
         body=(f"BOUNDARY TELEMETRY — where this session stopped, and why\n\n"
@@ -64,7 +69,7 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
               f"- autonomy at the boundary: "
               + " · ".join(f"{k} L{levels[k]}" for k in trust.CLASSES) + "\n"
               + (f"\n{body_extra}\n" if body_extra else "")),
-        partition=vault.default_target(("dev", "notes"))[0], store=vault.default_target(("dev", "notes"))[1],
+        partition=part, store=store,
         author=actor,
         source=source or f"handoff/{trigger}@{usage_pct:g}%",
         tags="handoff,telemetry,boundary",
@@ -78,6 +83,7 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
         "cut": cut,
         "actor": actor,
         "note_id": note.id,
+        "partition": part,
         "levels": levels,
     }
     path = _path(vault)
@@ -108,6 +114,16 @@ def entries(vault: Vault) -> list:
             except json.JSONDecodeError:
                 continue
     return out
+
+
+def partition_of(vault: Vault, entry: dict) -> str:
+    """The partition a boundary belongs to: the entry says it (0.7.2.2 on), or its note does; '' when neither can."""
+    if entry.get("partition"):
+        return str(entry["partition"])
+    try:
+        return vault.read(str(entry.get("note_id") or "")).partition
+    except (OSError, ValueError):
+        return ""
 
 
 def report_table(vault: Vault) -> str:

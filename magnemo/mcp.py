@@ -350,6 +350,15 @@ class MemoryServer(Server):
         return super().handle(msg)
 
     # ---------------- scope wall (read side) ----------------
+    def wall(self) -> tuple | None:
+        """0.7.2.2 · The partitions this agent may read, or None when that is all of them. What a tool answers that is not
+        a note (a handoff, a ledger line, a save's name, a duplicate's id) is held to it too."""
+        return None if set(self.read_scope) == set(self.vault.partitions) else tuple(self.read_scope)
+
+    def reach(self, notes) -> list:
+        """The notes a yes carried by this agent may touch: inside what it reads and what it writes."""
+        return [n for n in notes if n.partition in self.read_scope and n.partition in self.write_partitions]
+
     def _gate_scope(self, scope, verb: str):
         """Resolve the partition filter for a read verb. Explicit scope must be
         inside MAGNEMO_SCOPE; omitted scope means "everything I'm allowed"."""
@@ -515,6 +524,8 @@ class MemoryServer(Server):
         try:
             rows = cabinet.record_at(self.vault, asof, since, query)
         except ValueError as e:
+            if self.wall() is not None:                  # a save's name is the whole vault's
+                raise ValueError(str(e) + " (or a save's name)")
             raise ValueError(str(e) + " (or a save's name: %s)" % (", ".join(m.get("subject") for m in cabinet.saves(self.vault)) or "none yet"))
         parts = self._gate_scope(a.get("scope"), "retrieve")
         rows = [r for r in rows if r[0].partition in parts]
@@ -549,6 +560,10 @@ class MemoryServer(Server):
         from . import cabinet
         undo = bool(a.get("undo"))
         name = " ".join(str(a.get("save") or "").split())
+        if self.wall() is not None or set(self.write_partitions) != set(self.vault.partitions):
+            # 0.7.2.2: a rewind moves notes in every partition, so an agent walled to some of them does not carry one
+            return ("Not rewound. SCOPE WALL: a rewind moves notes in every partition, and this agent is walled to %s. The "
+                    "person runs it at their own terminal: magnemo rewind." % (", ".join(self.write_partitions) or "none"))
         if self.strict:
             return ("Not rewound. This vault takes a verified yes: `magnemo rewind %s` at the keyholder's terminal."
                     % ("--undo" if undo else "\"%s\"" % (name or "<save>")))
@@ -645,6 +660,15 @@ class MemoryServer(Server):
         if store not in self.vault.stores[part]:
             raise ValueError(f"REFUSED: store {store!r} is not valid in partition "
                              f"'{part}' (valid: {', '.join(self.vault.stores[part])})")
+        over = (note.get("supersedes") or "").strip()
+        if over and part in self.write_partitions:           # 0.7.2.2: a keep archives what the note replaces, so the note it
+            try:                                             # replaces must be inside the wall too
+                there = self.vault.read(over).partition
+            except (OSError, ValueError):
+                there = None
+            if there is not None and (there not in self.read_scope or there not in self.write_partitions):
+                raise PermissionError(f"SCOPE WALL: agent '{self.agent}' may not replace a note in partition '{there}'. "
+                                      f"Write partitions: {', '.join(self.write_partitions)}")
         if part not in self.write_partitions:
             # P-02: a wall hit is a recorded `denied` event for this agent in `stage`
             # — small, decaying, and visible on the scorecard. Never raises into the refusal.
@@ -668,7 +692,7 @@ class MemoryServer(Server):
         title, body = sv["title"], sv["body"]
         # Pattern separation: is this a near-duplicate of something already
         # known (canon in-partition) or already waiting (staged)?
-        dup = nearest_duplicate(title, body, part, self.vault)
+        dup = nearest_duplicate(title, body, part, self.vault, self.wall())
         # The ONLY write path: governance.agent_write → vault.stage → _staging/.
         # KAIROS salience is computed inside agent_write, at stage time.
         n = self.gov.agent_write(
@@ -805,7 +829,7 @@ class MemoryServer(Server):
             **({"rules": desk.rule_line(ask["rule"])} if ask["rule"] else {}),
             **({"last_trigger": desk.reconcile_line(last)} if last else {}),
             **({"since": cabinet.since_line(self.vault, waiting=desk.counts(notes)),
-                "saves": cabinet.saves_line(self.vault)} if cabinet.last_mark(self.vault) else {}),
+                "saves": cabinet.saves_line(self.vault)} if cabinet.last_mark(self.vault) and self.wall() is None else {}),
             **({"charter": {"id": charter.id, "title": charter.title, "line": line,
                             "how": "Not counted in the notes above. Say the say line once, as written. When they give their own "
                                    "words: stage a note titled Charter, tags \"charter\", supersedes this id, with what they "
@@ -908,7 +932,7 @@ class MemoryServer(Server):
     def keep_all(self) -> str:
         """The person's "keep all": each waiting note kept on its own ledger line; held notes stay held; the cap holds."""
         allnotes = self.waiting()
-        notes = [n for n in allnotes if n.partition in self.read_scope and n.partition in self.write_partitions]
+        notes = self.reach(allnotes)
         if not notes:
             return "Nothing waits for a keep. 0 waiting · 0 held." + (
                 " %d wait outside this agent's scope; they are not touched." % len(allnotes) if allnotes else "")
@@ -962,7 +986,7 @@ class MemoryServer(Server):
         can draw a question. Returns {"asked", "kept"}. Keep all promotes each note on its own ledger line; Pick, Later,
         a dismissed question or no answer leave every note staged. Nothing here blocks the work: the wait is bounded and
         the question is withdrawn when it ends."""
-        free = desk.asks(self.vault, self.waiting())["batch"]      # P-113 §3: only what takes one yes at the pause
+        free = desk.asks(self.vault, self.reach(self.waiting()))["batch"]   # P-113 §3: only what takes one yes at the pause; 0.7.2.2: inside the wall
         if not free:
             return {"asked": "not asked: nothing waits", "kept": 0}
         if self.strict:                                   # a dialog's yes is not a terminal's: not asked
@@ -1027,26 +1051,33 @@ class MemoryServer(Server):
             else:
                 raise ValueError(f"this agent's read scope is {','.join(parts)}; "
                                  "name one partition as scope")
-        text = bootpack.generate(self.vault, cls, scope, actor=self.agent)
+        text = bootpack.generate(self.vault, cls, scope, actor=self.agent, wall=self.wall())
         foresight.log_cost(self.vault, "bootpack", len(text.encode("utf-8")),
                            {"via": "mcp", "class": cls, "scope": scope or "all",
                             "agent": self.agent, "to": "mcp"})
         return text
 
     # ---------------- handoff ----------------
+    def home(self) -> str:
+        """0.7.2.2 · Where this agent's handoff is filed: '' (the vault's own place) unless it is walled away from that
+        place; then its own first partition."""
+        there = self.vault.default_target()[0]
+        mine = [p for p in self.read_scope if p in self.write_partitions]
+        return "" if there in mine or not mine else mine[0]
+
     def t_handoff(self, a):
         if "usage" not in a or not a.get("trigger"):
             raise ValueError("handoff requires usage (0-100) and trigger "
                              f"({'|'.join(TRIGGERS)})")
         cut = (a.get("cut") or "").strip()
         e = handoff.record(self.vault, a["usage"], a["trigger"], cut,
-                           actor=self.agent, source=f"mcp/handoff/{a['trigger']}")
+                           actor=self.agent, source=f"mcp/handoff/{a['trigger']}", partition=self.home())
         foresight.log_cost(self.vault, "handoff", len(json.dumps(e).encode("utf-8")),
                            {"via": "mcp", "agent": self.agent, "note_id": e["note_id"],
                             "usage_pct": e["usage_pct"], "trigger": e["trigger"]})
         done = self.session_end()                        # P-113 §4: today's notes are kept or folded by the person's rules
         asked = self.batch_ask()                         # P-106 addendum A: the pause is where the person is asked, once
-        rest = desk.asks(self.vault, self.waiting())
+        rest = desk.asks(self.vault, self.reach(self.waiting()))
         left = len(rest["batch"]) + len(rest["hand"])
         return json.dumps({
             "recorded": e, "telemetry": "_ledger/handoffs.jsonl (append-only)",
@@ -1064,14 +1095,16 @@ DUP_TAG = "dup-candidate"
 DUP_THRESHOLD = 0.6   # trigram-Jaccard; above this the note is flagged as a near-duplicate
 
 
-def nearest_duplicate(title: str, body: str, partition: str, vault) -> dict | None:
+def nearest_duplicate(title: str, body: str, partition: str, vault, wall: tuple | None = None) -> dict | None:
     """Pattern separation: the most similar existing note (canon in the same
-    partition, or any staged note) above DUP_THRESHOLD. Uses the KAIROS
+    partition, or any staged note; inside `wall`, when there is one) above DUP_THRESHOLD. Uses the KAIROS
     trigram machinery — same algorithm that feeds the novelty component."""
     mine = kairos.trigrams(title + " " + body)
     best = None
     pool = [n for n in vault.canonical(partition)] + \
            [n for n in vault.staged() if n.status == "staged"]
+    if wall is not None:
+        pool = [n for n in pool if n.partition in wall]
     for c in pool:
         sim = kairos._jaccard(mine, kairos.trigrams(c.title + " " + c.body))
         if sim >= DUP_THRESHOLD and (best is None or sim > best["sim"]):
