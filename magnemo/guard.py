@@ -22,6 +22,7 @@ the prior hash); a deleted render is re-rendered from canon by `doctor`;
 """
 from __future__ import annotations
 import os, sys, json, hashlib, subprocess, stat, contextlib
+from .safewrite import put
 from .vault import Vault, now_iso
 
 STATE_REL = "_index/guard.json"
@@ -78,7 +79,7 @@ def guarded_files(v: Vault) -> list:
             path = g.render_path(n)
             if path and os.path.isfile(path):
                 out.append(path)
-    return sorted(set(out))
+    return sorted(p for p in set(out) if not os.path.islink(p))     # a link's file is somewhere else, and not the vault's
 
 
 def ledger_files(v: Vault) -> list:
@@ -160,8 +161,7 @@ def archive_prior(root: str, relpath: str, data: bytes) -> str:
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, f"{now_iso().replace(':', '')}-{sha[:12]}")
     if not os.path.exists(p):
-        with open(p, "wb") as f:
-            f.write(data)
+        put(p, data)
     return p
 
 
@@ -202,25 +202,60 @@ def deny_rules(repo_root: str, v: Vault) -> list:
     return rules
 
 
+def _once(pairs: list) -> dict:
+    out = {}
+    for k, x in pairs:
+        if k in out:
+            raise ValueError(f"it has the key \"{k}\" twice")
+        out[k] = x
+    return out
+
+
+def read_json(text: str):
+    """JSON of the person's that is about to be written back: a key that is there twice is an error, not one of them lost."""
+    return json.loads(text, object_pairs_hook=_once)
+
+
+def _settings(p: str) -> dict:
+    try:
+        with open(p, encoding="utf-8") as f:
+            data = read_json(f.read())
+        perms = data.get("permissions", {})
+        if not isinstance(perms, dict) or not isinstance(perms.get("deny", []), list):
+            raise ValueError("its permissions are not a list of rules")
+    except (ValueError, AttributeError) as e:
+        why = "" if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError, AttributeError)) else f" ({e})"
+        raise GuardError(f"{p} is not valid JSON{why} — fix it first; the guard wrote nothing to it.")
+    return data
+
+
+def _settings_read(root: str) -> None:
+    """The settings file reads, or nothing starts: no file is locked or unlocked for a guard that stops half way."""
+    repo = _repo_root(root)
+    p = os.path.join(repo, ".claude", "settings.json") if repo else ""
+    if p and os.path.isfile(p):
+        _settings(p)
+
+
+def _ours(data: dict):
+    """The rules the guard itself added. A record from before 0.7.2.3 holds every rule it wanted, the person's own among
+    them: from that one only the rules that name the vault are surely its own, and the general ones stay."""
+    g = data.get("_magnemo_guard")
+    if not isinstance(g, dict):
+        return []
+    return list(g["added"]) if isinstance(g.get("added"), list) else [r for r in g.get("rules") or [] if r not in DENY_SHELL]
+
+
 def write_deny_rules(repo_root: str, v: Vault) -> tuple:
     p = os.path.join(repo_root, ".claude", "settings.json")
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    data = {}
-    if os.path.isfile(p):
-        try:
-            with open(p, encoding="utf-8") as f:
-                data = json.load(f)
-        except json.JSONDecodeError:
-            raise GuardError(f"{p} is not valid JSON — fix it first; the guard wrote nothing to it.")
-    perms = data.setdefault("permissions", {})
-    deny = perms.setdefault("deny", [])
+    data = _settings(p) if os.path.isfile(p) else {}
+    deny = data.setdefault("permissions", {}).setdefault("deny", [])
     rules = deny_rules(repo_root, v)
-    for r in rules:
-        if r not in deny:
-            deny.append(r)
-    data["_magnemo_guard"] = {"vault": os.path.relpath(v.root, repo_root), "written": now_iso(), "rules": rules}
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2); f.write("\n")
+    added = [r for r in _ours(data) if r in deny] + [r for r in rules if r not in deny]
+    deny += [r for r in rules if r not in deny]
+    data["_magnemo_guard"] = {"vault": os.path.relpath(v.root, repo_root), "written": now_iso(), "rules": rules, "added": added}
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    put(p, json.dumps(data, indent=2, ensure_ascii=False) + "\n", "utf-8")
     return p, rules
 
 
@@ -228,17 +263,17 @@ def remove_deny_rules(repo_root: str, v: Vault) -> int:
     p = os.path.join(repo_root, ".claude", "settings.json")
     if not os.path.isfile(p):
         return 0
-    with open(p, encoding="utf-8") as f:
-        data = json.load(f)
-    rules = set((data.get("_magnemo_guard") or {}).get("rules") or deny_rules(repo_root, v))
+    data = _settings(p)
+    if "_magnemo_guard" not in data:
+        return 0
+    rules = set(_ours(data))
     deny = data.get("permissions", {}).get("deny", [])
     kept = [r for r in deny if r not in rules]
     removed = len(deny) - len(kept)
-    if "permissions" in data:
+    if removed:
         data["permissions"]["deny"] = kept
     data.pop("_magnemo_guard", None)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2); f.write("\n")
+    put(p, json.dumps(data, indent=2, ensure_ascii=False) + "\n", "utf-8")
     return removed
 
 
@@ -261,6 +296,7 @@ def deny_rules_present(v: Vault) -> tuple:
 def on(v: Vault, by: str) -> dict:
     from .governance import TrustLedger
     root = v.root
+    _settings_read(root)
     files = guarded_files(v)
     flagged = sum(1 for p in files if _flag(p, True))
     # the archive is immutable by nature; the ledgers are append-only by law
@@ -279,8 +315,7 @@ def on(v: Vault, by: str) -> dict:
           "files": flagged, "ledgers_append_only": appended, "work_dir": work, "settings": settings, "deny_rules": len(rules)}
     os.makedirs(os.path.dirname(_state_path(root)), exist_ok=True)
     with writable(root, _state_path(root)):
-        with open(_state_path(root), "w", encoding="utf-8") as f:
-            json.dump(st, f, indent=2)
+        put(_state_path(root), json.dumps(st, indent=2), "utf-8")
     _flag(_state_path(root), True)   # the guard's own state is immutable too
     TrustLedger(v).record("guard.on", "armed", by, os.path.basename(root),
                           f"{flagged} files immutable ({st['mode']}) · work/ at {work} · {len(rules)} deny rules in {settings or 'no repo'}")
@@ -294,6 +329,7 @@ def off(v: Vault, by: str, reason: str = "") -> dict:
         raise GuardError(f"'guard --off' is a keyholder verb — '{by}' is not a keyholder (config trust.humans). "
                          "The wall comes down by a keyholder's hand only.")
     root = v.root
+    _settings_read(root)
     st = state(root)
     files = guarded_files(v)
     for p in files:
@@ -307,8 +343,7 @@ def off(v: Vault, by: str, reason: str = "") -> dict:
     removed = remove_deny_rules(repo, v) if repo else 0
     new = {"active": False, "since": now_iso(), "by": by, "prior": st}
     _flag(_state_path(root), False)
-    with open(_state_path(root), "w", encoding="utf-8") as f:
-        json.dump(new, f, indent=2)
+    put(_state_path(root), json.dumps(new, indent=2), "utf-8")
     TrustLedger(v).record("guard.off", "lowered", by, os.path.basename(root),
                           (reason or "guard lowered") + f" · {len(files)} files writable again · {removed} deny rules removed")
     return new
@@ -359,6 +394,7 @@ def restore(v: Vault, target: str, to: str = "latest", by: str = "founder") -> d
         if not relpath:
             raise GuardError(f"note {target} has no render path; nothing on disk to restore.")
         body = note.body.rstrip("\n") + "\n"
+        raw = body.encode("utf-8")
         version = f"note:{note.id}"
     else:
         relpath = target.replace(os.sep, "/")
@@ -370,7 +406,8 @@ def restore(v: Vault, target: str, to: str = "latest", by: str = "founder") -> d
         if pick is None:
             raise GuardError(f"No version '{to}' for {relpath}. Available: " + ", ".join(f"{x['file']} ({x['sha256'][:12]})" for x in vers))
         with open(pick["path"], "rb") as f:
-            body = f.read().decode("utf-8")
+            raw = f.read()
+        body = raw.decode("utf-8", "replace")             # what a note can say of it; the file gets the bytes
         version = pick["file"]
     if not rr:
         raise GuardError("This vault has no render root (config render.root); there is no file on disk to restore.")
@@ -383,8 +420,7 @@ def restore(v: Vault, target: str, to: str = "latest", by: str = "founder") -> d
         archive_prior(v.root, relpath, prior_bytes)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with writable(v.root, path):
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(body)
+        put(path, raw)
     relock_new(v)
     current = [n for n in v.canonical() if (n.extra or {}).get("render") == relpath]
     staged_id = None
@@ -396,5 +432,5 @@ def restore(v: Vault, target: str, to: str = "latest", by: str = "founder") -> d
                      supersedes=current[-1].id, tags="restore", extra={"render": relpath}))
         staged_id = nid
     TrustLedger(v).record("memory.restore", "restored", by, relpath, f"version {version}",
-                          prior_sha256=prior, new_sha256=hashlib.sha256(body.encode()).hexdigest(), staged=staged_id)
+                          prior_sha256=prior, new_sha256=hashlib.sha256(raw).hexdigest(), staged=staged_id)
     return {"path": path, "version": version, "prior_sha256": prior, "staged": staged_id}

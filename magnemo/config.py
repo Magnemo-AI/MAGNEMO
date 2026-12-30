@@ -10,6 +10,7 @@ path, no model calls, no clock reads.
 """
 from __future__ import annotations
 import os, json, copy
+from .safewrite import put
 
 # ---- environment names: MAGNEMO_* is the name. ----------------------------
 # COMPATIBILITY, one release: the first dead name, MEMOS_*, is still honored when
@@ -256,9 +257,7 @@ def ensure_config(vault_root: str) -> str:
     path = os.path.join(vault_root, CONFIG_DIR, CONFIG_FILE)
     if not os.path.exists(path) and not os.path.exists(config_path(vault_root)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(DEFAULTS, f, indent=2)
-            f.write("\n")
+        put(path, json.dumps(DEFAULTS, indent=2) + "\n")
     return path
 
 
@@ -294,9 +293,7 @@ def add_company_gates(vault_root: str) -> str:
         d = json.load(f)
     canon = next(g for g in DEFAULTS["trust"]["gates"] if g["class"] == "promote-canon")
     d.setdefault("trust", {})["gates"] = copy.deepcopy(BOARDROOM_GATES[:4] + [canon] + BOARDROOM_GATES[4:])
-    with open(path, "w") as f:
-        json.dump(d, f, indent=2)
-        f.write("\n")
+    put(path, json.dumps(d, indent=2) + "\n")
     return path
 
 
@@ -325,6 +322,5 @@ def set_key(vault_root: str, key: str, value) -> str:
     else:                                               # one new first line; every other byte as it was
         raw = "{\n  %s: %s,\n" % (json.dumps(key), json.dumps(value)) + raw.lstrip()[1:].lstrip("\n")
     json.loads(raw)                                     # never write a file that does not parse
-    with open(path, "w") as f:
-        f.write(raw)
+    put(path, raw)
     return path

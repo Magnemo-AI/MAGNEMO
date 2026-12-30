@@ -24,7 +24,7 @@ magnemo run --card                                          # runs this month ·
 - **Schedule**: `RAIL.md` gets a plain-speech row (trigger · agent · task · cap ·
   approval grain); macOS gets a `~/Library/LaunchAgents/com.magnemo.run.*` job,
   Linux a crontab line, both calling this same command with `--trigger schedule`.
-  Remove with `--unschedule <label>`.
+  Remove with `--unschedule <label>`; it removes only jobs MAGNEMO made.
 - **Engines**: `claude` is live; `codex` and `gemini` are documented stubs that
   refuse with "not wired yet" — the socket is engine-agnostic by construction.
 - **Policy receipt**: Anthropic's help center allows Claude plans with the Agent

@@ -12,6 +12,7 @@ exit says why, never silently.
 """
 from __future__ import annotations
 import os, sys, json, re, hashlib, shutil, subprocess, datetime
+from .safewrite import append as _add_line, put
 from .vault import Vault, now_iso
 
 ENGINES = ("claude", "codex", "gemini")
@@ -31,8 +32,7 @@ def _runs_path(root):
 def _append(root, e):
     os.makedirs(os.path.dirname(_runs_path(root)), exist_ok=True)
     e = dict(e); e.setdefault("ts", now_iso())
-    with open(_runs_path(root), "a", encoding="utf-8") as f:
-        f.write(json.dumps(e, sort_keys=True) + "\n")
+    _add_line(_runs_path(root), json.dumps(e, sort_keys=True))
     return e
 
 
@@ -258,13 +258,14 @@ def schedule(root: str, task: str, cron: str, engine: str = "claude", cap_turns=
     slug = re.sub(r"[^a-z0-9]+", "-", task.lower()).strip("-")[:32] or "task"
     label = f"com.magnemo.run.{slug}"
     rp = rail_path(root)
+    if sys.platform != "darwin" and install:
+        _crontab()                                        # it reads, or nothing is written: not the crontab, not RAIL.md
     header = "# RAIL — scheduled runs (plain speech; every run stages, a keyholder promotes)\n\n| trigger | agent | task | cap | approval grain |\n|---|---|---|---|---|\n"
     cap = " · ".join(x for x in ((f"{cap_turns} turns" if cap_turns else ""), (f"${cap_usd}" if cap_usd else "")) if x) or "plan limit only"
     row = f"| {plain_schedule(cron)} (`{cron}`) | run-{slug} · engine {engine} | {task} | {cap} | staged only — a keyholder promotes |\n"
     os.makedirs(os.path.dirname(rp), exist_ok=True)
-    existing = open(rp, encoding="utf-8").read() if os.path.isfile(rp) else ""
-    with open(rp, "w", encoding="utf-8") as f:
-        f.write((existing if existing.startswith("# RAIL") else header + existing) + row)
+    existing = open(rp, encoding="utf-8", newline="").read() if os.path.isfile(rp) else ""
+    put(rp, (existing if existing.startswith("# RAIL") else header + existing) + row, "utf-8", newline="")
     cmd = [sys.executable, "-m", "magnemo.cli", "run", task, "--engine", engine, "--trigger", "schedule", root]
     if cap_turns:
         cmd += ["--cap-turns", str(cap_turns)]
@@ -276,8 +277,7 @@ def schedule(root: str, task: str, cron: str, engine: str = "claude", cap_turns=
         agents = agents_dir or os.path.expanduser("~/Library/LaunchAgents")
         os.makedirs(agents, exist_ok=True)
         plist = os.path.join(agents, label + ".plist")
-        with open(plist, "w", encoding="utf-8") as f:
-            f.write(plist_text(label, cmd, cal, root, logdir))
+        put(plist, plist_text(label, cmd, cal, root, logdir), "utf-8")
         out.update(kind="launchd", plist=plist)
         if install:
             uid = os.getuid()
@@ -289,17 +289,30 @@ def schedule(root: str, task: str, cron: str, engine: str = "claude", cap_turns=
         line = f"{cron} {' '.join(json.dumps(c) if ' ' in c else c for c in cmd)} >> {os.path.join(logdir, label + '.log')} 2>&1  # {label}"
         out.update(kind="cron", line=line)
         if install:
-            cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
-            cur = "\n".join(l for l in cur.splitlines() if label not in l)
-            r = subprocess.run(["crontab", "-"], input=(cur + "\n" + line + "\n").lstrip("\n"), text=True, capture_output=True)
+            cur = [l for l in _crontab() if not l.endswith(f"  # {label}")]
+            r = subprocess.run(["crontab", "-"], input="\n".join(cur + [line]) + "\n", text=True, capture_output=True)
             out["installed"] = r.returncode == 0
     _append(root, {"kind": "RUN_SCHEDULED", "label": label, "task": task, "cron": cron, "plain": out["plain"], "engine": engine,
                    "cap_turns": cap_turns, "cap_usd": cap_usd, "installed": out["installed"], "scheduler": out["kind"]})
     return out
 
 
+LABEL = re.compile(r"com\.magnemo\.run\.[a-z0-9-]+")
+
+
+def _crontab() -> list:
+    """The person's crontab, line by line; [] when they have none. When it can't be read, nothing is written: a new one
+    would replace every line in it."""
+    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    if r.returncode != 0 and "no crontab" not in (r.stderr or "").lower():
+        raise RunError("your crontab could not be read (" + ((r.stderr or "").strip() or "no reason given") + "), so nothing in it was changed.")
+    return r.stdout.splitlines() if r.returncode == 0 else []
+
+
 def unschedule(root: str, label: str, agents_dir=None) -> bool:
     root = os.path.abspath(root)
+    if not LABEL.fullmatch(label or ""):                  # 0.7.2.3: only a job `magnemo run --schedule` made
+        raise RunError(f"'{label}' is not a job of magnemo's, so it was left alone. Its jobs are named com.magnemo.run.<task>.")
     if sys.platform == "darwin":
         agents = agents_dir or os.path.expanduser("~/Library/LaunchAgents")
         plist = os.path.join(agents, label + ".plist")
@@ -307,14 +320,16 @@ def unschedule(root: str, label: str, agents_dir=None) -> bool:
         if os.path.isfile(plist):
             os.remove(plist)
     else:
-        cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
-        subprocess.run(["crontab", "-"], input="\n".join(l for l in cur.splitlines() if label not in l) + "\n", text=True, capture_output=True)
+        cur = _crontab()
+        kept = [l for l in cur if not l.endswith(f"  # {label}")]
+        if kept != cur:
+            subprocess.run(["crontab", "-"], input="".join(l + "\n" for l in kept), text=True, capture_output=True)
     rp = rail_path(root)
     slug = label.split(".")[-1]
     if os.path.isfile(rp):
-        rows = open(rp, encoding="utf-8").read().splitlines()
-        kept = [r for r in rows if f"run-{slug} " not in r]
-        with open(rp, "w", encoding="utf-8") as f:
-            f.write("\n".join(kept) + "\n")
+        with open(rp, encoding="utf-8", newline="") as f:
+            rows = f.read().splitlines(keepends=True)
+        ours = re.compile(r"\| .* \(`[^`]*`\) \| run-%s · engine \S+ \| .* \| .* \| staged only — a keyholder promotes \|" % re.escape(slug))
+        put(rp, "".join(r for r in rows if not ours.fullmatch(r.rstrip("\r\n"))), "utf-8", newline="")
     _append(root, {"kind": "RUN_UNSCHEDULED", "label": label})
     return True

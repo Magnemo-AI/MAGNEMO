@@ -5,6 +5,7 @@ recorded to the Trust Ledger. Supersession is explicit and never silent.
 """
 from __future__ import annotations
 import os as _os
+from .safewrite import append as _add_line, put
 import os, json, time
 from .vault import Vault, Note, now_iso
 from .config import load_config
@@ -50,8 +51,7 @@ class TrustLedger:
             "detail": detail,
         }
         entry.update(extra)
-        with open(self.path, "a") as f:
-            f.write(json.dumps(entry) + "\n")
+        _add_line(self.path, json.dumps(entry))
 
     def entries(self, action_class: str | None = None) -> list:
         if not os.path.exists(self.path):
@@ -381,8 +381,7 @@ class Governance:
         data = (note.body.rstrip("\n") + "\n").encode("utf-8")   # a rendered file ends with one newline
         _os.makedirs(_os.path.dirname(path), exist_ok=True)
         with guard.writable(self.vault.root, path):
-            with open(path, "wb") as f:
-                f.write(data)
+            put(path, data)
         guard.relock_new(self.vault)
         self.ledger.record("memory.render", "rendered", reviewer, note.id, note.extra.get("render", ""),
                            prior_sha256=prior, new_sha256=_h.sha256(data).hexdigest(),
@@ -398,8 +397,8 @@ class Governance:
         note.body += f"\n\n> REJECTED by {reviewer} on {now_iso()}: {reason}"
         # rejected notes are kept in staging with rejected status: rejections teach
         path = os.path.join(self.vault.root, "_staging", f"{note_id}.md")
-        with open(path, "w") as f:
-            f.write(note.to_markdown())
+        self.vault._keep_hand(path)
+        put(path, note.to_markdown())
         door, verification = grade(answered_by)
         self.ledger.record("memory.promote", "rejected", reviewer, note_id, reason,
                            **({"ran_by": ran_by} if ran_by else {}),

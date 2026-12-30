@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.2.3
+**0.7.2.3: a backup that keeps to its own folder.** Recommended for everyone who backs up to a folder. Update every computer that shares the folder.
+
+- A folder backup uses an empty folder of its own. If the folder you chose holds other files, MAGNEMO stops and asks you to pick a new one.
+- When a note leaves the vault, its old copy stays in the backup, in `MAGNEMO_SET_ASIDE`. If you remove a secret, delete it there too.
+- A PDF or picture dropped in the inbox is kept whole.
+- A git backup uses only its own branch.
+- `mount` and `unmount` leave your own words in CLAUDE.md alone.
+- `guard --off` leaves your own deny rules alone.
+- `magnemo run --unschedule` removes only MAGNEMO's own jobs, and scheduling keeps every other line of your crontab.
+- A file is written whole or not at all, even on a full disk.
+- A change you make to a note by hand is kept when MAGNEMO writes that note again.
+
 ## The plugin, 0.7.2.2 — LOCKED TO 0.7.2.2
 - The Claude Code plugin starts `magnemo-mcp` 0.7.2.2, from its own `uv.lock` (each package by version and hash). The
   engine and the packages are 0.7.2.2, unchanged.

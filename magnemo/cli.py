@@ -28,7 +28,7 @@ here — the asymmetry is the protocol.
   python -m magnemo.cli gates  [--as-of ISO] [--json]             # the Gate Map (#103)
 """
 from __future__ import annotations
-import os, sys, argparse, json, time
+import os, sys, argparse, hashlib, json, time
 from .vault import Vault
 from .governance import Governance
 from .config import load_config, env
@@ -604,6 +604,39 @@ def cmd_stage(a):
     print(f"  path: _staging/{n.id}.md — awaiting review: magnemo yes {n.id[-8:]} (or magnemo review)")
 
 
+def _put_by(folder: str, sub: str, fn: str) -> str | None:
+    """Move a drop, whole, into <inbox>/<sub>/ under its own name (a number when the name is taken). Returns the name it
+    has there, or None when it could not be moved: then it is where it was. 0.7.2.3: a drop is never removed."""
+    from .safewrite import place_new
+    d = os.path.join(folder, sub)
+    stem, ext = os.path.splitext(fn)
+    to, i = fn, 2
+    try:
+        os.makedirs(d, exist_ok=True)
+        src = os.path.join(folder, fn)
+        if os.path.islink(src) and not os.path.isabs(os.readlink(src)):    # moved as it is, it would point nowhere
+            while os.path.lexists(os.path.join(d, to)):
+                to, i = f"{stem}-{i}{ext}", i + 1
+            os.symlink(os.path.join(os.path.realpath(folder), os.readlink(src)), os.path.join(d, to))
+            os.unlink(src)
+            return to
+        while not place_new(src, os.path.join(d, to)):
+            to, i = f"{stem}-{i}{ext}", i + 1
+    except OSError:
+        # a machine that lets a file be moved and not removed: it has its new name already, and the old one is still in the
+        # inbox, where the next run would take it again. The old name moves in beside the new one
+        try:
+            if not os.path.samefile(src, os.path.join(d, to)):
+                return None
+            old, i = f"{stem}-2{ext}", 3
+            while os.path.lexists(os.path.join(d, old)):
+                old, i = f"{stem}-{i}{ext}", i + 1
+            os.rename(src, os.path.join(d, old))
+        except OSError:
+            return None
+    return to
+
+
 def cmd_inbox(a):
     if a.tag is None:
         a.tag = env("AGENT") or "founder"
@@ -612,7 +645,7 @@ def cmd_inbox(a):
     partition/store (+ render path) from config inbox.routes. Sentinel sweeps each
     drop BEFORE it becomes a memory: a hit is held in <dir>/blocked/, a Sentinel note
     is staged naming file + pattern (never the value), and the chest is blocked."""
-    import hashlib, fnmatch, shutil
+    import hashlib, fnmatch
     from . import chest, sentinel as _sentinel
     from .vault import Note, now_iso
     g = _gov(a.vault)
@@ -626,12 +659,18 @@ def cmd_inbox(a):
     routes = (cfg.get("inbox") or {}).get("routes") or []
     from . import seats as _seats
     seat_map = _seats.seats(cfg)               # P-78 · each seat stages only its own drops
+    from .foldercopy import within
+    from .vault import CHARTER_DIR, SYSTEM_DIRS
+    if within(v.root, inbox) and within(inbox, v.root) or any(within(inbox, os.path.join(v.root, d))
+                                                             for d in (*SYSTEM_DIRS, CHARTER_DIR, "receipts", *v.partitions)):
+        print(f"The inbox can't be {inbox}: that is the vault's own folder, and its files are not drops. Nothing was moved. Name another folder.")
+        sys.exit(1)
     os.makedirs(inbox, exist_ok=True)
     drops = sorted(f for f in os.listdir(inbox) if os.path.isfile(os.path.join(inbox, f)) and not f.startswith("."))
     if not drops:
         print(f"inbox empty: {inbox}")
         return
-    staged, held, others, filed = [], [], [], []
+    staged, held, others, filed, stuck = [], [], [], [], []
     if seat_map and a.tag.lower() not in {s.lower() for s in seat_map}:
         print(f"  '{a.tag}' has no seat in inbox.seats — this run stages nothing. Seats: {', '.join(seat_map)}")
     for fn in drops:
@@ -650,8 +689,7 @@ def cmd_inbox(a):
         sha = hashlib.sha256(raw).hexdigest()
         hits = chest.sweep(inbox, [fn])
         if hits:
-            os.makedirs(os.path.join(inbox, "blocked"), exist_ok=True)
-            shutil.move(path, os.path.join(inbox, "blocked", fn))
+            there = _put_by(inbox, "blocked", fn)          # beside an earlier one of the same name, never over it
             sid = v.new_id(f"sentinel held {fn}")
             _sentinel.stage_alert(v, Note(id=sid, title=f"Sentinel: '{fn}' held at the inbox door — secret-shaped text ({hits[0][1]})",
                          author="sentinel", written=now_iso(), source=f"inbox:{fn} sha256:{sha} by {a.tag}",
@@ -659,8 +697,9 @@ def cmd_inbox(a):
                          tags="sentinel-alert",
                          body=(f"The drop `{fn}` was NOT staged: it contains text shaped like a secret "
                                f"(pattern: **{hits[0][1]}**). The value is deliberately not recorded here. "
-                               "It is held in the inbox's blocked/ folder; the chest will not conduct a copy "
-                               "while it sits there. Move the secret out, delete the held file, drop again.")))
+                               + (f"It is held in the inbox's blocked/ folder as `{there}`; the chest will not conduct a copy "
+                                  "while it sits there. Move the secret out, delete the held file, drop again." if there else
+                                  "It could not be moved, so it is still in the inbox."))))
             for d in chest.load(v.root)["destinations"]:
                 chest._append(v.root, {"kind": "CHEST_BLOCKED", "destination": d["label"], "trigger": "inbox",
                                         "hits": [{"file": f"inbox/{fn}", "pattern": hits[0][1]}]})
@@ -681,7 +720,8 @@ def cmd_inbox(a):
                              body=(f"The drop `{fn}` was staged TAINTED: it contains text shaped like an instruction to an agent "
                                    f"(pattern **{ipat}**). Nothing acts on it; taint travels with anything derived from it; a keyholder clears it.")))
         except UnicodeDecodeError:
-            body = f"BINARY RECEIPT\n\n- file: {fn}\n- size: {len(raw)} bytes\n- sha256: {sha}\n\n(binary content lives beside the vault; this memory is its provenance pointer)"
+            body = (f"BINARY RECEIPT\n\n- file: {fn}\n- size: {len(raw)} bytes\n- sha256: {sha}\n\n(the file itself is in the "
+                    "inbox's `_staged` folder; this memory is its provenance pointer)")
         render = route.get("render", "").replace("{name}", fn)
         title = route.get("title", "{stem}").replace("{stem}", os.path.splitext(fn)[0]).replace("{name}", fn)
         supersedes = ""
@@ -695,16 +735,8 @@ def cmd_inbox(a):
         if render:
             n.extra["render"] = render
             v.rewrite(n)
-        try:
-            os.remove(path)
-        except (PermissionError, OSError):
-            # the drop is staged; if this environment cannot delete it, set it aside
-            # under _staged/ so the next sweep never re-stages it — and keep going
-            os.makedirs(os.path.join(inbox, "_staged"), exist_ok=True)
-            try:
-                shutil.move(path, os.path.join(inbox, "_staged", fn))
-            except (PermissionError, OSError):
-                pass
+        if _put_by(inbox, "_staged", fn) is None:          # the words are staged; the file itself is kept, whole, beside them
+            stuck.append(fn)
         from . import receipts as _receipts
         rkind = _receipts.kind_of(fn, body) if (seat_map and a.tag.lower() in {x.lower() for x in seat_map} and not taint
                                                  and not body.startswith("BINARY RECEIPT")) else ""
@@ -726,6 +758,8 @@ def cmd_inbox(a):
                 print(f"  TAINTED {fn} — {nn.taint}; a Sentinel ALERT note is staged; nothing acts on it")
         except FileNotFoundError:
             pass
+    for fn in stuck:
+        print(f"  !       {fn} — staged, and still in the inbox: it could not be moved to _staged/. Move it yourself, or the next run stages it again")
     for fn, owner in others:
         print(f"  ·       {fn} — " + (f"belongs to {owner} (inbox.seats); left for that seat" if owner
                                      else "no seat in inbox.seats owns this name; left in the inbox"))
@@ -744,7 +778,7 @@ def cmd_guard(a):
             print(guard.status_line(v)); return
         if a.off:
             st = guard.off(v, by, a.reason or "")
-            print(f"Guard lowered by {by}. Files are writable again; the body's deny rules were removed. Ledgered.")
+            print(f"Guard lowered by {by}. Files are writable again; the deny rules that name this vault were removed. Ledgered.")
             return
         st = guard.on(v, by)
         print(f"GUARD ON — {st['files']} files immutable ({st['mode']}). Directories stay open so the engine can add canon and renders.")
@@ -851,6 +885,9 @@ def cmd_chest(a):
             d = chest.add_destination(a.vault, a.kind, a.target, label=a.label, branch=a.branch)
             slot = "BC"[len(chest.load(a.vault)["destinations"]) - 1]
             print(f"Copy {slot} registered: '{d['label']}' → {d['target']}")
+            if d["kind"] == "path":                    # 0.7.2.3: one line, before the first copy is made
+                print("It writes only its own files in that folder, and deletes nothing: a file of yours there stays as it is, and an "
+                      "old one of its own moves to MAGNEMO_SET_ASIDE.")
             print("Magnemo will conduct copies here on every promote, receipt, and handoff (and every 10 staged notes,")
             print("or 24h at most). It never holds a copy itself. Every push is swept for secret-shaped text first.")
             if sys.stdin.isatty():                     # P-106 addendum C rider: the one question, when the remote is added
@@ -947,6 +984,10 @@ def cmd_mount(a):
         _doctor.report(out["doctor"])
         print(f"Boot pack: {out['bootpack']}")
         print(f"  sha256 {out['bootpack_sha256']}")
+        if out["skipped"]:
+            n = len(out["skipped"])
+            print(f"{n} file{'s' if n != 1 else ''} in the copy's folder {'are' if n != 1 else 'is'} not on MAGNEMO's list there, so "
+                  f"{'they were' if n != 1 else 'it was'} not brought back: " + ", ".join(out["skipped"][:5]) + (", …" if n > 5 else ""))
         if not out["doctor_ok"]:
             print("The restore landed but the doctor found a problem above; the MCP mount was not registered.")
             sys.exit(1)
@@ -968,15 +1009,17 @@ def cmd_mount(a):
     if a.agent:
         entry["env"]["MAGNEMO_AGENT"] = a.agent
     data = {}
+    from .guard import read_json
+    from .safewrite import put
     if os.path.isfile(target):
         try:
             with open(target, encoding="utf-8") as f:
-                data = json.load(f)
-        except json.JSONDecodeError as e:
-            print(f"{target} is not valid JSON ({e.msg}) — fix it first; nothing written")
+                data = read_json(f.read())
+        except ValueError as e:                           # not JSON, or a key that is there twice
+            print(f"{target} is not valid JSON ({getattr(e, 'msg', e)}) — fix it first; nothing written")
             sys.exit(1)
     made = not os.path.isfile(target)               # P-108 §1.5: unmount takes away only a file mount made
-    raw_before = None if made else open(target, encoding="utf-8").read()
+    raw_before = None if made else open(target, encoding="utf-8", newline="").read()
     servers = data.setdefault("mcpServers", {})
     if servers.get("magnemo") == entry:
         print(f"magnemo already registered in {target} — nothing to do")
@@ -985,9 +1028,10 @@ def cmd_mount(a):
         d = os.path.dirname(os.path.abspath(target))
         os.makedirs(d, exist_ok=True)
         text = _with_entry(raw_before, entry, data) if raw_before is not None else json.dumps(data, indent=2) + "\n"
-        with open(target, "w", encoding="utf-8") as f:
-            f.write(text)
-        _mounts(v.root, add=os.path.abspath(target), before=raw_before)
+        # what is there to go back to: the text of before the first mount, while magnemo's entry has been in the file since
+        first = "magnemo" not in (read_json(raw_before).get("mcpServers") or {}) if raw_before is not None else True
+        put(target, text, "utf-8", newline="")
+        _mounts(v.root, add=os.path.abspath(target), before=raw_before, fresh=first, wrote=text)
         print(f"Registered MCP server 'magnemo' in {target} ({how}):")
         print(json.dumps({"magnemo": entry}, indent=2))
     # P-106 addendum B · THE FIRST LINE: the file the client reads first says where this project's Memory is.
@@ -1047,31 +1091,50 @@ def _ephemeral() -> bool:
     return bool(re.search(r"/(archive|builds|environments)-v\d+/", sys.prefix.replace("\\", "/") + "/"))
 
 
-def _mounts(vault_root: str, add: str = "", drop: str = "", before=None) -> dict:
-    """{MCP config path: its text before the mount ("" when mount made it)} for this vault's mounts
-    (<vault>/_config/mounts.json), so unmount puts back exactly what was there (P-108 §1.5)."""
-    p = os.path.join(vault_root, "_config", "mounts.json")
-    try:
-        with open(p, encoding="utf-8") as f:
-            made = dict(json.load(f).get("mounts") or {})
-    except (OSError, ValueError, AttributeError):
-        made = {}
+def _mounts(vault_root: str, add: str = "", drop: str = "", before=None, fresh: bool = False, wrote: str = "") -> dict:
+    """{MCP config path: its text before the mount ("" when mount made it)} for this vault's mounts, so unmount puts back
+    exactly what was there (P-108 §1.5); under "wrote:<path>", the sha256 of what the mount left. 0.7.2.3: kept in
+    <vault>/_index/chest/, which never leaves this computer (a config can hold another server's password); one from before,
+    in _config/mounts.json, is read and moved."""
+    from . import guard
+    from .chest import STATE_REL
+    from .safewrite import put
+    p, old = os.path.join(vault_root, STATE_REL, "mounts.json"), os.path.join(vault_root, "_config", "mounts.json")
+    made = {}
+    for q in (old, p):
+        try:
+            with open(q, encoding="utf-8") as f:
+                made.update(json.load(f).get("mounts") or {})
+        except (OSError, ValueError, AttributeError):
+            pass
     if add or drop:
-        if add and add not in made:                     # the first mount's "before" is the one that counts
+        if add and (fresh or add not in made):          # the first mount's "before" is the one that counts
             made[add] = before if before is not None else ""
+        if add:
+            made["wrote:" + add] = hashlib.sha256(wrote.encode("utf-8")).hexdigest()
         made.pop(drop, None)
-        if os.path.isdir(os.path.dirname(p)):
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump({"mounts": made}, f, indent=2)
-                f.write("\n")
+        made.pop("wrote:" + drop, None)
+        if os.path.isdir(os.path.join(vault_root, "_config")):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            put(p, json.dumps({"mounts": made}, indent=2) + "\n", "utf-8", mode=0o600)
+            if os.path.isfile(old):
+                with guard.writable(vault_root, old):
+                    put(old, json.dumps({"mounts": {}, "moved": "_index/chest/mounts.json"}, indent=2) + "\n", "utf-8")
     return made
 
 
 def _same_json(text: str, data) -> bool:
+    """The same values, `1` and `true` told apart, whatever the spaces."""
     try:
-        return json.loads(text) == data
+        return json.dumps(json.loads(text), sort_keys=True) == json.dumps(data, sort_keys=True)
     except ValueError:
         return False
+
+
+def _an_entry_of_ours(entry) -> bool:
+    """The shape every mount has written. Anything more in it (another variable, another argument) is the person's."""
+    return (isinstance(entry, dict) and set(entry) <= {"command", "args", "env"} and entry.get("args", ["magnemo-mcp"]) == ["magnemo-mcp"]
+            and isinstance(entry.get("env"), dict) and set(entry["env"]) <= {"MAGNEMO_VAULT", "MAGNEMO_AGENT"})
 
 
 def _with_entry(raw: str, entry: dict, data: dict) -> str:
@@ -1091,7 +1154,7 @@ def _with_entry(raw: str, entry: dict, data: dict) -> str:
         text = raw[:m.end()] + "\n" + block + ("" if empty else ",") + ("\n" + base if empty else nxt) + after[len(nxt):]
         if _same_json(text, data):
             return text
-    return json.dumps(data, indent=2) + "\n"
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def cmd_unmount(a):
@@ -1100,11 +1163,14 @@ def cmd_unmount(a):
     from . import firstline
     target = a.file
     if os.path.isfile(target):
+        from .guard import read_json
+        from .safewrite import put
         try:
-            with open(target, encoding="utf-8") as f:
-                data = json.load(f)
-        except json.JSONDecodeError as e:
-            print(f"{target} is not valid JSON ({e.msg}) — fix it first; nothing changed")
+            with open(target, encoding="utf-8", newline="") as f:
+                now = f.read()
+            data = read_json(now)
+        except ValueError as e:
+            print(f"{target} is not valid JSON ({getattr(e, 'msg', e)}) — fix it first; nothing changed")
             sys.exit(1)
         if "magnemo" in (data.get("mcpServers") or {}):
             vault = ((data["mcpServers"]["magnemo"].get("env") or {}).get("MAGNEMO_VAULT") or "")
@@ -1112,19 +1178,20 @@ def cmd_unmount(a):
             here = os.path.abspath(target)
             made = _mounts(vault) if vault else {}
             was = made.get(here)
-            if was == "" and data == {"mcpServers": {}}:
+            theirs = (json.loads(was).get("mcpServers") or {}).get("magnemo") if was else None
+            as_left = hashlib.sha256(now.encode("utf-8")).hexdigest() == made.get("wrote:" + here)
+            if was == "" and data == {"mcpServers": {}} and as_left and not os.path.islink(target):
                 os.remove(target)                       # mount made this file and nothing else is in it: it goes
                 _mounts(vault, drop=here)
                 print(f"Removed {target}: mount made it, and nothing else was in it.")
-            elif was and _same_json(was, data):
-                with open(target, "w", encoding="utf-8") as f:
-                    f.write(was)                        # the file exactly as it was before the mount, byte for byte
+            elif was and (_same_json(was, data) or (as_left and theirs is not None and not _an_entry_of_ours(theirs))):
+                put(target, was, "utf-8", newline="")   # the file exactly as it was before the mount, byte for byte
                 _mounts(vault, drop=here)
                 print(f"Removed 'magnemo' from {target}; the file is as it was before the mount, byte for byte.")
             else:
-                with open(target, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2)
-                    f.write("\n")
+                put(target, json.dumps(data, indent=2, ensure_ascii=False) + "\n", "utf-8")
+                if vault:
+                    _mounts(vault, drop=here)
                 print(f"Removed 'magnemo' from {target}; the other servers there are as they were.")
         else:
             print(f"magnemo is not registered in {target}.")
@@ -1162,7 +1229,11 @@ def cmd_bootpack(a):
                             "actor": actor or ""})
         sys.stdout.write(text)
         return
-    path, nbytes = bootpack.write(g.vault, a.cls, a.scope, a.out, actor=actor)
+    try:
+        path, nbytes = bootpack.write(g.vault, a.cls, a.scope, a.out, actor=actor)
+    except ValueError as e:
+        print(str(e))
+        sys.exit(1)
     print(f"BOOT_PACK.md written: {path} ({nbytes} bytes, class={a.cls}, "
           f"scope={a.scope or 'all'})")
 

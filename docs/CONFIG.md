@@ -55,8 +55,8 @@ scope (the rest are counted, not shown). For a company's own vault, or a serious
 Written by `magnemo init` when the folder already held the person's own files (an Obsidian vault, a project): MAGNEMO
 then writes only `_staging/`, `_ledger/`, `_index/` (its README goes there) and `_config/`, and a store's folder is made
 when the first note is kept into it. A new, empty folder gets every partition's folders and a README, as before.
-`_config/mounts.json` keeps each MCP config file as it was before the mount, so `magnemo unmount` puts it back byte
-for byte (or removes it, when the mount made it).
+`_index/chest/mounts.json` keeps each MCP config file as it was before the mount, so `magnemo unmount` puts it back byte
+for byte (or removes it, when the mount made it). It stays on this computer.
 
 ## `drawers`, `index`, `triggers`, `bootpack.drawer_lines` (P-113)
 
@@ -160,7 +160,8 @@ the canonical one; promote it to keep the edit.
 `"inbox": {"dir": "../inbox", "routes": [{"match": "*.md", "partition": "state", "store": "current", "render": "{name}", "title": "{stem}"}]}`
 `magnemo inbox --as <tag>` stages every file dropped there (never promotes),
 with provenance `inbox:<file> sha256:<hash> at <time> by <tag>`, routed by the
-first matching glob. Sentinel sweeps each drop first: a secret-shaped hit is
+first matching glob. Every file dropped is then moved, whole, to `<dir>/_staged/`.
+Sentinel sweeps each drop first: a secret-shaped hit is
 held in `<dir>/blocked/`, a Sentinel note is staged naming file + pattern
 (never the value), and the chest refuses to conduct a copy until the held
 file is removed.

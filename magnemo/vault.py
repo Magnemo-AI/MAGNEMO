@@ -9,6 +9,7 @@ we fully control (key: value, one per line) so parsing is exact and safe.
 """
 from __future__ import annotations
 import os, re, json, sys, time, hashlib
+from .safewrite import put
 from dataclasses import dataclass, field, asdict
 from . import record
 
@@ -20,6 +21,8 @@ STORES = {
     "shared": ("tickets", "changelog"),
 }
 SYSTEM_DIRS = ("_staging", "_index", "_ledger", "_config")
+OUR_NAMES = ("_index/index.sqlite", "_index/INDEX.md", "_index/BOOT_PACK.md", "_index/guard.json", "_index/archive", "_index/chest",
+             "_config/chest.json", "_config/mounts.json", "_ledger/chest.jsonl", "_ledger/retrievals.jsonl", "_ledger/costs.jsonl")
 CHARTER_DIR = "charter"                                   # P-113 §3: charter/rules.md, the rules the person kept
 
 VALID_STATUS = ("staged", "canonical", "rejected", "archived", "receipt")   # P-104: a seat's report, filed; asks nothing
@@ -220,6 +223,8 @@ class Vault:
             theirs = [x for x in os.listdir(self.root) if x not in ours and not self._our_readme(x)]
         except FileNotFoundError:
             theirs = []
+        if not existed:
+            self._not_over_theirs()
         for d in SYSTEM_DIRS:
             os.makedirs(os.path.join(self.root, d), exist_ok=True)
         from .config import ensure_config, load_config, set_key
@@ -235,8 +240,16 @@ class Vault:
                     os.makedirs(os.path.join(self.root, p, s), exist_ok=True)
         readme = os.path.join(self.root, "_index" if lazy else "", "README.md")
         if not os.path.exists(readme):
-            with open(readme, "w") as f:
-                f.write(VAULT_README)
+            put(readme, VAULT_README)
+
+    def _not_over_theirs(self) -> None:
+        """0.7.2.3: a folder that is not a vault yet and has a file under a name MAGNEMO writes is refused, untouched."""
+        if os.path.isfile(os.path.join(self.root, "_config", "magnemo.json")) or os.path.isfile(os.path.join(self.root, "_ledger", "trust_ledger.jsonl")):
+            return                                        # a vault being restored or repaired
+        for rel in OUR_NAMES:
+            if os.path.lexists(os.path.join(self.root, *rel.split("/"))):
+                raise ValueError(f"{self.root} already has a file of yours at {rel}, a name MAGNEMO writes to. Nothing was changed. "
+                                 "Rename it, or pick another folder.")
 
     def _our_charter(self) -> bool:
         """A charter/ folder with MAGNEMO's own rules file in it, not one the person had."""
@@ -292,8 +305,7 @@ class Vault:
         note.store = self.store_name(note.partition, note.store)
         note.status = "staged"
         path = self._safe(os.path.join(self._staging_dir(), f"{note.id}.md"))
-        with open(path, "w") as f:
-            f.write(note.to_markdown())
+        put(path, note.to_markdown())
         return path
 
     # -------- read --------
@@ -379,13 +391,33 @@ class Vault:
         d = self._canonical_dir(note.partition, note.store)
         os.makedirs(d, exist_ok=True)                    # a store's folder is made at its first keep (P-108 §1.5)
         path = self._safe(os.path.join(d, f"{note.id}.md"))
-        with guard.writable(self.root, path), open(path, "w") as f:
-            f.write(note.to_markdown())
+        self._keep_hand(path)
+        with guard.writable(self.root, path):
+            put(path, note.to_markdown())
         sp = os.path.join(self._staging_dir(), f"{note.id}.md")
         if os.path.exists(sp):
+            self._keep_hand(sp, note)
             os.remove(sp)
         return path
 
+    def _keep_hand(self, path: str, now: "Note | None" = None) -> None:
+        """0.7.2.3: a note a hand has changed in a way the engine would not write back (a list under `aliases:`, a comment,
+        another first heading) has its bytes kept in _index/archive/ before the engine writes it. With `now`: a waiting copy
+        that goes, when its words are not in the kept note."""
+        try:
+            with open(path, "rb") as f:
+                was = f.read()
+        except FileNotFoundError:
+            return
+        try:
+            n = Note.from_markdown(was.decode("utf-8"))
+            same = n.to_markdown().encode("utf-8") == was.replace(b"\r\n", b"\n")
+        except ValueError:
+            n, same = None, False
+        if same and (now is None or (n.body.strip() in now.body and n.title == now.title)):
+            return
+        from . import guard
+        guard.archive_prior(self.root, os.path.relpath(path, self.root).replace(os.sep, "/"), was)
 
     def rewrite(self, note: Note) -> str:
         """Overwrite an existing note wherever it lives (yield/taint updates)."""
@@ -401,8 +433,9 @@ class Vault:
         if changed:                                       # P-113 §1.2: the record form never changes after the keep
             raise ValueError(f"{note.id}: '{changed}' does not change after the keep")
         from . import guard
-        with guard.writable(self.root, p), open(p, "w") as f:
-            f.write(note.to_markdown())
+        self._keep_hand(p)
+        with guard.writable(self.root, p):
+            put(p, note.to_markdown())
         return p
 
 

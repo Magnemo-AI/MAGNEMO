@@ -9,6 +9,7 @@ A retrieval is a receipt: its rid is what `magnemo outcome` credits or debits wh
 from __future__ import annotations
 import hashlib, json, os, threading, time
 from .indexfile import IndexFile, words
+from .safewrite import append as _add_line
 from .vault import Vault
 
 # Memory, as retrieval reads it: canonical, or folded into a digest that is still Memory
@@ -94,7 +95,6 @@ class Index:
     def _receipt(self, rid, agent, query, note_ids, chars):
         d = os.path.join(self.vault.root, "_ledger")
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "retrievals.jsonl"), "a") as f:
-            f.write(json.dumps({"rid": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                "agent": agent, "query": query, "note_ids": note_ids,
-                                "payload_chars": chars}) + "\n")
+        _add_line(os.path.join(d, "retrievals.jsonl"),
+                  json.dumps({"rid": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                              "agent": agent, "query": query, "note_ids": note_ids, "payload_chars": chars}))

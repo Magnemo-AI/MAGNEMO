@@ -31,6 +31,7 @@ SECURITY, in the order the door checks it on every request:
 from __future__ import annotations
 import collections, hashlib, hmac, json, os, queue, re, secrets, signal, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from .safewrite import put
 
 from .vault import Vault, now_iso
 
@@ -97,11 +98,7 @@ def load_keys(root: str) -> dict:
 
 def _save_keys(root: str, keys: dict) -> None:
     p = _keys_path(root)
-    tmp = p + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"keys": keys}, f, indent=1)
-    os.replace(tmp, p)
+    put(p, json.dumps({"keys": keys}, indent=1), "utf-8", mode=0o600)
 
 
 def _ledger(v: Vault, action: str, verdict: str, actor: str, subject: str, detail: str, **extra) -> None:
@@ -246,8 +243,7 @@ def write_default_config(root: str, port: int = DEFAULT_PORT) -> bool:
     p = config_path(root)
     if os.path.exists(p):
         return False
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(DOOR_TOML.format(**dict(DEFAULTS, port=port)))
+    put(p, DOOR_TOML.format(**dict(DEFAULTS, port=port)), "utf-8")
     return True
 
 

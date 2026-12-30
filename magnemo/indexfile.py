@@ -18,7 +18,8 @@ SCORE = word match × drawer weight × freshness weight, times what the notes al
 informed, a taint's penalty). The word match is BM25 over the notes the index's own search returned.
 """
 from __future__ import annotations
-import hashlib, math, os, re, sqlite3, time, unicodedata
+import hashlib, math, os, re, secrets, sqlite3, time, unicodedata
+from .safewrite import put
 from . import record
 from .config import load_config
 
@@ -88,14 +89,18 @@ class IndexFile:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             gi = os.path.join(os.path.dirname(p), ".gitignore")     # a vault inside a repo, or copied by git: the index stays here
             if not os.path.exists(gi):
-                with open(gi, "w") as f:
-                    f.write("index.sqlite*\n")
+                put(gi, "index.sqlite*\n")
             self.db, self.on_disk = self._shape(p), True
             os.chmod(p, 0o600)
         except (sqlite3.DatabaseError, OSError):          # damaged, or not ours to write: throw it away once, else memory
             self.close()
             try:
-                os.remove(p)
+                with open(p, "rb") as f:
+                    odd = f.read(16) not in (b"SQLite format 3\0", b"")
+                if odd:                                   # 0.7.2.3: no index of ours begins like this: it is put by, not removed
+                    os.rename(p, p + ".aside-" + secrets.token_hex(4))
+                else:
+                    os.remove(p)
                 self.db, self.on_disk = self._shape(p), True
             except (sqlite3.DatabaseError, OSError):
                 self.db, self.on_disk = self._shape(":memory:"), False

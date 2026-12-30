@@ -15,6 +15,7 @@ A rewind to a save taken before a trigger puts the folded notes back in staging,
 """
 from __future__ import annotations
 import os, secrets, sys, time
+from .safewrite import put
 from . import desk, record, rules as _rules
 from .config import load_config
 from .governance import Governance, TrustLedger
@@ -170,8 +171,8 @@ def _fold(vault: Vault, gov: Governance, rid: str, part: str, day: str, group: l
         prior = os.path.join(PRIOR, rid, did + ".md")
         dst = os.path.join(vault.root, prior)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(path, "rb") as f, open(dst, "wb") as g:
-            g.write(f.read())
+        with open(path, "rb") as f:
+            put(dst, f.read())
         have = d.body
         lines = [ln for ln in d.body.splitlines() if ln.startswith("- ")] + [digest_line(n) for n in group if "`%s`" % n.id not in have]
         d.status = "canonical"

@@ -35,7 +35,8 @@ No clock, no RNG, no model calls — identical state yields identical bytes,
 per class. That property is tested and load-bearing (cache-friendliness).
 """
 from __future__ import annotations
-import os
+import hashlib, json, os
+from .safewrite import put
 from .vault import Vault, Note, PARTITIONS, STORES
 from .governance import TrustLedger
 from .config import load_config
@@ -400,6 +401,38 @@ def generate(vault: Vault, cls: str = "worker", scope: str | None = None,
     return "\n".join(L)
 
 
+def _outs(vault, path: str = "", data: bytes = b"") -> dict:
+    """{file: sha256} of the boot packs written outside the vault with --out (<vault>/_index/chest/, which never leaves this
+    computer: the list holds its paths)."""
+    from .chest import STATE_REL
+    p = os.path.join(vault.root, STATE_REL, "bootpack-out.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            made = dict(json.load(f))
+    except (OSError, ValueError, TypeError):
+        made = {}
+    if path:
+        made[path] = hashlib.sha256(data).hexdigest()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        put(p, json.dumps(made, indent=1), "utf-8")
+    return made
+
+
+def _only_over_our_own(vault, path: str, text: str) -> None:
+    """0.7.2.3: --out writes over a boot pack this vault wrote there and nobody changed since. One that was changed, or is
+    from before this list, has its bytes kept in _index/archive/ first. Any other file is refused."""
+    if not os.path.isfile(path) or not os.path.getsize(path):
+        return
+    with open(path, "rb") as f:
+        was = f.read()
+    if _outs(vault).get(os.path.abspath(path)) == hashlib.sha256(was).hexdigest():
+        return
+    if not was.startswith(b"# BOOT PACK "):
+        raise ValueError(f"{path} is a file of yours, not a boot pack; it was left alone. Name another file.")
+    from . import guard
+    guard.archive_prior(vault.root, "bootpack-out/" + os.path.basename(path), was)
+
+
 def write(vault: Vault, cls: str = "worker", scope: str | None = None,
           out_path: str | None = None, cfg: dict | None = None,
           codex_source=None, actor: str | None = None) -> tuple:
@@ -407,10 +440,13 @@ def write(vault: Vault, cls: str = "worker", scope: str | None = None,
     machine-managed). Returns (path, byte_count)."""
     text = generate(vault, cls, scope, cfg, codex_source, actor)
     path = out_path or os.path.join(vault.root, "_index", "BOOT_PACK.md")
+    if out_path:
+        _only_over_our_own(vault, path, text)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     data = text.encode("utf-8")
-    with open(path, "wb") as f:
-        f.write(data)
+    put(path, data)
+    if out_path:
+        _outs(vault, os.path.abspath(path), data)
     # Foresight counters (#13): a boot pack is a served payload too.
     from . import foresight
     foresight.log_cost(vault, "bootpack", len(data),

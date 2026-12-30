@@ -13,6 +13,7 @@ Read-only by design: the doctor diagnoses, it never repairs.
 """
 from __future__ import annotations
 import os, sys, json
+from .safewrite import put
 
 from .vault import Vault, PARTITIONS
 from .config import load_config, env as _env, vault_path, EXAMPLE_VAULT, legacy_env_in_use, LEGACY_ENV_PREFIX
@@ -335,8 +336,8 @@ def check_drift(results, v):
         if not os.path.exists(path):
             # a deleted render is re-rendered from canon: no delete, only supersede
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with _guard.writable(v.root, path), open(path, "wb") as f:
-                f.write((n.body.rstrip("\n") + "\n").encode("utf-8"))
+            with _guard.writable(v.root, path):
+                put(path, (n.body.rstrip("\n") + "\n").encode("utf-8"))
             _guard.relock_new(v)
             # canon did not change, so this is a note, not a ledger event (keeps restored boot packs byte-identical)
             _check(results, NOTE, "guard", f"{n.extra.get('render')} was missing on disk — re-rendered from canon (nothing is deleted, only superseded).")

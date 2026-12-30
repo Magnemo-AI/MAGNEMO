@@ -21,6 +21,10 @@ def cli(args, cwd, env_extra=None):
     return subprocess.run([sys.executable, "-m", "magnemo.cli"] + args, capture_output=True, text=True, env=env, cwd=cwd)
 
 
+# the first line MAGNEMO wrote before 0.6.11: since 0.7.2.3 only a line it wrote itself is replaced
+OLD_LINE = "This project's Memory is MAGNEMO. At the start of a session call `bootpack`. Before answering anything about this project, call `retrieve`. As you work, `stage` what you learn — remembering means proposing; the person's keep makes it Memory. Never stop to ask; at the end of your turn say `pending`'s line."
+
+
 class Project(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -71,11 +75,11 @@ class TestTheFirstLine(Project):
 
     def test_an_older_block_is_replaced_not_doubled(self):
         with open(os.path.join(self.d, "CLAUDE.md"), "w") as f:
-            f.write("Mine.\n\n" + firstline.BEGIN + "\nold words\n" + firstline.END + "\n\nAfter.\n")
+            f.write("Mine.\n\n" + firstline.BEGIN + "\n" + OLD_LINE + "\n" + firstline.END + "\n\nAfter.\n")
         self.assertIn("updated", self.mount())
         text = self.read("CLAUDE.md")
         self.assertEqual(text.count(firstline.BEGIN), 1)
-        self.assertNotIn("old words", text)
+        self.assertNotIn(OLD_LINE, text)
         self.assertIn("Mine.", text); self.assertIn("After.", text)
 
     def test_cursor_gets_its_rule_file(self):

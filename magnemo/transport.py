@@ -16,6 +16,7 @@ import sys, os, json, traceback, time, threading, queue, collections
 from .vault import Vault, PARTITIONS
 from .governance import Governance
 from .search import Index
+from .safewrite import append as _add_line
 from .config import env, vault_path, EXAMPLE_VAULT
 from . import __version__
 
@@ -109,9 +110,9 @@ class Server:
             from .vault import now_iso
             d = os.path.join(self.vault.root, "_ledger")
             os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, "connections.jsonl"), "a") as f:
-                f.write(json.dumps({"ts": now_iso(), "agent": self.agent, "client": str(client.get("name", ""))[:80],
-                                    "client_version": str(client.get("version", ""))[:40], "server": __version__}) + "\n")
+            _add_line(os.path.join(d, "connections.jsonl"),
+                      json.dumps({"ts": now_iso(), "agent": self.agent, "client": str(client.get("name", ""))[:80],
+                                  "client_version": str(client.get("version", ""))[:40], "server": __version__}))
         except Exception:
             pass
 

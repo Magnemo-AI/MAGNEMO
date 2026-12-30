@@ -13,6 +13,7 @@ import fnmatch
 import json
 import os
 import re
+from .safewrite import put
 
 from .vault import Vault
 
@@ -80,9 +81,8 @@ def set_seat(v: Vault, seat: str, globs, by: str, reason: str, ran_by: str = "",
         del table[seat]
     else:
         table[seat] = globs
-    with guard.writable(v.root, path), open(path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
-        f.write("\n")
+    with guard.writable(v.root, path):
+        put(path, json.dumps(cfg, indent=2) + "\n", "utf-8")
     detail = (f"{seat} off the door" if remove else f"{seat} owns {', '.join(globs)}") + f" · {reason.strip()}"
     TrustLedger(v).record("inbox.seat", "removed" if remove else "set", by, seat, detail,
                           **({"ran_by": ran_by} if ran_by else {}))

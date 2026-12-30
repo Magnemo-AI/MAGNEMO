@@ -22,6 +22,7 @@ after the fact without falsifying timestamps silently: entries carry
 """
 from __future__ import annotations
 import os, json
+from .safewrite import append as _add_line
 from .vault import Vault, now_iso
 from .governance import Governance
 
@@ -88,8 +89,7 @@ def record(vault: Vault, usage_pct: float, trigger: str, cut: str = "",
     }
     path = _path(vault)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a") as f:
-        f.write(json.dumps(entry) + "\n")
+    _add_line(path, json.dumps(entry))
     from . import chest
     chest.notify(vault, "handoff")   # THE CHEST (#129): the boundary is a copy event
     try:

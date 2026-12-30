@@ -72,7 +72,7 @@ class TestTheFirstLine(Case):
     def test_an_older_block_is_named_by_doctor_and_mount_writes_the_new_words_in_place(self):
         proj = os.path.join(self.d, "proj"); os.makedirs(proj)
         cm = os.path.join(proj, "CLAUDE.md")
-        old = "As you work, `stage` what you learn — remembering means proposing; the person's keep makes it Memory."
+        old = "This project's Memory is MAGNEMO. At the start of a session call `bootpack`. Before answering anything about this project, call `retrieve`. As you work, `stage` what you learn — remembering means proposing; the person's keep makes it Memory. Never stop to ask; at the end of your turn say `pending`'s line."   # the line MAGNEMO wrote before 0.6.11
         with open(cm, "w") as f:
             f.write("# My project\n\n" + firstline.BEGIN + "\n" + old + "\n" + firstline.END + "\n")
         with open(os.path.join(proj, ".mcp.json"), "w") as f:

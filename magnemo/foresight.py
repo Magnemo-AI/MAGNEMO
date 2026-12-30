@@ -16,6 +16,7 @@ adaptive resolution #17) gets judged against.
 """
 from __future__ import annotations
 import os, json
+from .safewrite import append as _add_line
 from .vault import Vault, now_iso
 
 COSTS_FILE = "costs.jsonl"
@@ -39,8 +40,7 @@ def log_cost(vault: Vault, kind: str, nbytes: int, meta: dict | None = None) -> 
     try:
         d = os.path.join(vault.root, "_ledger")
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, COSTS_FILE), "a") as f:
-            f.write(json.dumps(entry) + "\n")
+        _add_line(os.path.join(d, COSTS_FILE), json.dumps(entry))
     except OSError:
         pass
     return entry

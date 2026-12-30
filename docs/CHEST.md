@@ -55,7 +55,9 @@ marker. Taint travels with every note, in every direction.
 
 ## The ledger
 `_ledger/chest.jsonl` — append-only and hash-chained: `CHEST_PUSH`,
-`CHEST_FAIL`, `CHEST_BLOCKED`, `CHEST_MERGE`, `CHEST_SWEEP_DISABLED`.
+`CHEST_FAIL`, `CHEST_BLOCKED`, `CHEST_MERGE`, `CHEST_SWEEP_DISABLED`,
+`CHEST_LEFT` (a file was left out of a copy, and why), `CHEST_VAULT` (this vault's
+own id, so two vaults can't share one folder).
 
 ## Not in v0 (on purpose)
 - **No hosted destination of any kind.** Copies go where you own.

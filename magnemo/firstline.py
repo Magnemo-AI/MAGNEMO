@@ -9,7 +9,8 @@ Claude Desktop reads no project file first; the same words are in the manual for
 instructions.
 """
 from __future__ import annotations
-import os
+import hashlib, os
+from .safewrite import put
 
 FIRST_LINE = ("This project's Memory is MAGNEMO. At the start of a session call `bootpack`. Before answering anything "
               "about this project, call `retrieve`. Each time you finish a step or make a decision, `stage` it right "
@@ -37,19 +38,32 @@ def target_for(mount_file: str) -> tuple:
     return "", None
 
 
+# every first line a MAGNEMO has written, by hash: a line that is none of these is the person's
+_LINES = {"3cf239abcf19fe63", "0925ea819f74563b", "72e073ad643affdb", hashlib.sha256(FIRST_LINE.encode("utf-8")).hexdigest()[:16]}
+
+
 def _strip(text: str) -> str:
-    """The text with the block taken out (and the blank line `write` put before it)."""
+    """The text with the block taken out (and the blank line `write` put before it). 0.7.2.3: only the marker lines and
+    MAGNEMO's own line go; a line of the person's inside the block, or under one whose END is gone, stays."""
     a = text.find(BEGIN)
     if a < 0:
         return text
     b = text.find(END, a)
-    b = len(text) if b < 0 else b + len(END)
-    if text[b:b + 1] == "\n":
-        b += 1
-    head = text[:a]
+    head, mid, tail = text[:a], text[a + len(BEGIN):] if b < 0 else text[a + len(BEGIN):b], "" if b < 0 else text[b + len(END):]
+    lines = mid.splitlines(keepends=True)
+    if lines and not lines[0].strip():
+        lines = lines[1:]                                 # the end of the BEGIN line
+    for i, ln in enumerate(lines):
+        if hashlib.sha256(ln.rstrip("\r\n").encode("utf-8")).hexdigest()[:16] in _LINES:
+            del lines[i]
+            break
+    for end in ("\r\n", "\n"):
+        if tail.startswith(end):
+            tail = tail[len(end):]
+            break
     if head.endswith("\n\n"):
         head = head[:-1]
-    return head + text[b:]
+    return head + "".join(lines) + tail
 
 
 def has_block(path: str) -> bool:
@@ -76,33 +90,38 @@ def write(path: str) -> str:
     cursor = path.endswith(".mdc")
     old = ""
     if os.path.isfile(path):
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", newline="") as f:
             old = f.read()
+    made = not os.path.lexists(path)
     if has_block(path):
         return "already there"
     rest = _strip(old)
     if cursor and not rest.strip():
-        new = CURSOR_RULE
+        new = CURSOR_RULE + ("" if made or BEGIN in old else "\n")          # a file that was there, empty, is still there after
+    elif rest:
+        new = rest + ("\n" if rest.endswith("\n") else "\n\n") + BLOCK      # 0.7.2.3: every byte of theirs, its last lines too
     else:
-        new = (rest.rstrip("\n") + "\n\n" if rest.strip() else "") + BLOCK
+        new = ("" if made or BEGIN in old else "\n") + BLOCK
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(new)
+    put(path, new, "utf-8", newline="")
     return "updated" if BEGIN in old else "written"
 
 
 def remove(path: str) -> str:
-    """Take the block out of `path`: 'removed', 'removed the file' (nothing else was in it) or 'not there'."""
+    """Take the block out of `path`: 'removed', 'removed the file' (mount made it, and nothing else is in it) or 'not
+    there'. A file that was there before the mount, an empty one too, is there after it."""
     if not os.path.isfile(path):
         return "not there"
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", newline="") as f:
         old = f.read()
     if BEGIN not in old:
         return "not there"
     rest = _strip(old)
-    if not rest.strip() or (path.endswith(".mdc") and rest.strip() == CURSOR_RULE.replace(BLOCK, "").strip()):
+    bare = CURSOR_RULE.replace(BLOCK, "")
+    if not os.path.islink(path) and (rest == "" or (path.endswith(".mdc") and rest == bare)):
         os.remove(path)
         return "removed the file"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(rest)
+    if not rest.strip() or (path.endswith(".mdc") and rest.strip() == bare.strip()):
+        rest = ""                                         # it was there, and empty, before the mount
+    put(path, rest, "utf-8", newline="")
     return "removed"

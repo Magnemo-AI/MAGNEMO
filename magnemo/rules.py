@@ -18,6 +18,7 @@ every vault did before 0.7.2: nothing is kept but by a person's word, and no tri
 """
 from __future__ import annotations
 import hashlib, os, re
+from .safewrite import put
 from . import record
 from .vault import CHARTER_DIR, Note, Vault, now_iso
 
@@ -115,8 +116,11 @@ def write(vault: Vault, body: str, by: str, verdict: str, yes: str, **ledger) ->
              tags="rules", reviewed_by=by, reviewed_at=now_iso(), body="\n".join("- " + ln for _, ln in good),
              extra={"yes": yes})
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with guard.writable(vault.root, p), open(p, "w", encoding="utf-8") as f:
-        f.write(n.to_markdown())
+    if os.path.exists(p):                                 # 0.7.2.3: the file as it was (a heading, a line of theirs) is kept
+        with open(p, "rb") as f:
+            guard.archive_prior(vault.root, rel(vault), f.read())
+    with guard.writable(vault.root, p):
+        put(p, n.to_markdown(), "utf-8")
     TrustLedger(vault).record(CLASS, verdict, by, rel(vault), " · ".join(ln for _, ln in good) or "(no rules)", sha256=_sha(n.body),
                               rules=[r for r, _ in good], **ledger)
     return good

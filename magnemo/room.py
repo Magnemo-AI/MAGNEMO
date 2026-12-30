@@ -13,6 +13,7 @@ Files: rooms/transcript/ (messages, as staged notes) · _ledger/rooms/<room>.jso
 """
 from __future__ import annotations
 import os, re, json, hashlib
+from .safewrite import append as _add_line, put
 from .vault import Vault, now_iso
 
 PARTITION, STORE = "rooms", "transcript"
@@ -35,8 +36,8 @@ def ensure_partition(v: Vault) -> bool:
     parts[PARTITION] = [STORE]
     cfg["partitions"] = parts
     from . import guard
-    with guard.writable(v.root, config_path(v.root)), open(config_path(v.root), "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
+    with guard.writable(v.root, config_path(v.root)):
+        put(config_path(v.root), json.dumps(cfg, indent=2), "utf-8")
     v._shape = None
     v.init()
     return True
@@ -72,8 +73,7 @@ def _append(v: Vault, room: str, e: dict) -> dict:
     e = dict(e); e.setdefault("ts", now_iso()); e["room"] = room
     e["prev"] = hashlib.sha256(lines[-1].encode()).hexdigest() if lines else "genesis"
     os.makedirs(os.path.dirname(_ledger_path(v, room)), exist_ok=True)
-    with open(_ledger_path(v, room), "a", encoding="utf-8") as f:
-        f.write(json.dumps(e, sort_keys=True) + "\n")
+    _add_line(_ledger_path(v, room), json.dumps(e, sort_keys=True))
     return e
 
 

@@ -24,7 +24,8 @@ Periods are the local calendar of the computer the vault is on: a day, an ISO we
 quarter. Stamps stay UTC in the files and the ledger; every line a person reads is local (desk.local).
 """
 from __future__ import annotations
-import datetime as _dt, json, os, re, time
+import datetime as _dt, hashlib, json, os, re, time
+from .safewrite import put
 from .vault import Vault, Note, now_iso
 from .governance import TrustLedger
 from .config import load_config
@@ -324,12 +325,17 @@ def fold(vault: Vault, period: str = "daily", day: _dt.date | None = None, by: s
     d = os.path.join(vault.root, FOLDS_DIR)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"{g['id']}.md")
-    with open(path, "w") as f:
-        f.write(n.to_markdown())
+    if os.path.exists(path):                              # 0.7.2.3: not as the last fold left it (or a file of the person's): its bytes are kept
+        with open(path, "rb") as f:
+            was = f.read()
+        if hashlib.sha256(was).hexdigest() not in {e.get("sha256") for e in folds(vault) if e.get("subject") == g["id"]}:
+            from . import guard
+            guard.archive_prior(vault.root, os.path.relpath(path, vault.root), was)
+    wrote = put(path, n.to_markdown())
     summary = (f"{len(g['kept'])} kept · {len(g['dropped'])} dropped · {g['waiting']} waiting · {g['held']} held · "
                f"{len(g['handoffs'])} handoffs · {len(g['marks'])} marks")
     TrustLedger(vault).record(FOLD_CLASS, period, by, g["id"], summary, path=os.path.relpath(path, vault.root),
-                              complete=g["complete"])
+                              complete=g["complete"], sha256=hashlib.sha256(wrote).hexdigest())
     write_index(vault)                               # THE INDEX is regenerated on every fold
     return {"path": path, "id": g["id"], "gather": g}
 
@@ -605,8 +611,7 @@ def render_index(vault: Vault, scope: str | None = None, per_month: int = 15) ->
 def write_index(vault: Vault, scope: str | None = None) -> str:
     path = os.path.join(vault.root, "_index", INDEX_FILE if scope is None else f"INDEX-{scope}.md")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(render_index(vault, scope))
+    put(path, render_index(vault, scope))
     return path
 
 
@@ -678,10 +683,14 @@ def register(vault_path: str, name: str = "") -> str:
     vs[pick] = {"path": path, "added": now_iso()}
     rp = registry_path()
     os.makedirs(os.path.dirname(rp), exist_ok=True)
-    tmp = rp + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump({"vaults": dict(sorted(vs.items()))}, f, indent=1)
-    os.replace(tmp, rp)
+    if os.path.isfile(rp) and os.path.getsize(rp):       # 0.7.2.3: a list that does not read (one stray comma) is kept beside the new one
+        with open(rp, "rb") as f:
+            was = f.read()
+        try:
+            json.loads(was)
+        except ValueError:
+            put(rp + ".unread-" + hashlib.sha256(was).hexdigest()[:8], was)
+    put(rp, json.dumps({"vaults": dict(sorted(vs.items()))}, indent=1))
     return pick
 
 
@@ -910,8 +919,8 @@ def _copy_bytes(vault: Vault, rid: str, note_id: str) -> str:
     rel = os.path.relpath(src, vault.root)
     dst = os.path.join(vault.root, REWIND_ARCHIVE, rid, rel)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    with open(src, "rb") as f, open(dst, "wb") as g:
-        g.write(f.read())
+    with open(src, "rb") as f:
+        put(dst, f.read())
     return os.path.relpath(dst, vault.root)
 
 
@@ -922,8 +931,18 @@ def _put_back(vault: Vault, rid: str, rel: str) -> None:
     dst = os.path.join(vault.root, rel)
     with open(src, "rb") as f:
         data = f.read()
-    with guard.writable(vault.root, dst), open(dst, "wb") as g:
-        g.write(data)
+    _keep_undone(vault, rid, dst)
+    with guard.writable(vault.root, dst):
+        put(dst, data)
+
+
+def _keep_undone(vault: Vault, rid: str, path: str) -> None:
+    """0.7.2.3: what an undo is about to replace, kept beside the rewind's own bytes (a hand may have changed it since)."""
+    if os.path.isfile(path):
+        dst = os.path.join(vault.root, REWIND_ARCHIVE, rid, "before-undo", os.path.relpath(path, vault.root))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(path, "rb") as f:
+            put(dst, f.read())
 
 
 def _set(vault: Vault, n: Note, status: str, line: str) -> None:
@@ -1003,8 +1022,8 @@ def rewind(vault: Vault, name: str, by: str, ran_by: str = "terminal", answered_
                 with open(os.path.join(vault.root, d["prior"]), "rb") as f:
                     data = f.read()
                 p = vault.find(d["id"])
-                with guard.writable(vault.root, p), open(p, "wb") as g:
-                    g.write(data)
+                with guard.writable(vault.root, p):
+                    put(p, data)
             reread.add(d["id"])
         for nid in e.get("folded") or []:
             p = vault.find(nid)
@@ -1044,6 +1063,7 @@ def undo_rewind(vault: Vault, by: str, ran_by: str = "terminal", answered_by: st
         if nid in (r.get("unfolded") or []):              # it is whole in the archive again; the copy a rewind staged goes
             sp = os.path.join(vault.root, "_staging", nid + ".md")
             if os.path.exists(sp):
+                _keep_undone(vault, r["rid"], sp)
                 os.remove(sp)
     door, verification = grade(answered_by)
     TrustLedger(vault).record(REWIND_CLASS, "undone", by, r.get("subject"),
