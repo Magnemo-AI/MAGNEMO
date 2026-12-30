@@ -4,32 +4,32 @@ requires-python = ">=3.11"
 
 [[package]]
 name = "magnemo"
-version = "0.7.2"
+version = "0.7.2.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f4/f5/466719ff0a4968529c5a30bbb44c056deee9f15e9e4ce446da47b9090912/magnemo-0.7.2.tar.gz", hash = "sha256:45346f36d6a4efc8d406f465209ebcfbe9e7e8e629f44bf8a8121ca0e7207d89", size = 370468, upload-time = "2026-12-28T18:30:12.951Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/d1/70529471cdc3a263894c5a8ac3ffc1e32266e503595a636db220b1f7804c/magnemo-0.7.2.2.tar.gz", hash = "sha256:bafb57c7abb329339b22ba790bc1690de18ebb21ebf71116cc55465a3025046f", size = 376833, upload-time = "2026-12-30T16:30:11.654Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/ff/9f7277eabe0b77df212d818230011b7142b791ec71933cdf99e7c8ee6352/magnemo-0.7.2-py3-none-any.whl", hash = "sha256:3d81566062776760ecb1f56eb5ed8c3ae1e62b515a809d40038e6e318de0f8ee", size = 219908, upload-time = "2026-12-28T18:30:11.094Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/40/7da61aa4181464e18f4867be5e8f723e2ee9c7cb68c6d2dfbeaa6e576eff/magnemo-0.7.2.2-py3-none-any.whl", hash = "sha256:2d703ffdcf2b391ea62e197ebabb1a07c4e8a732200551cd5ca069fdb5fd8c55", size = 221753, upload-time = "2026-12-30T16:30:09.671Z" },
 ]
 
 [[package]]
 name = "magnemo-mcp"
-version = "0.7.2"
+version = "0.7.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "magnemo" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/a4/bf2cbde7f29bacdc2308380cf3fe74f106b29b90b271824fb4b1e6b40bfd/magnemo_mcp-0.7.2.tar.gz", hash = "sha256:9f95f69ddb70154cf5c8a8d779d696fc8af32eaab80dcc1d556f6d796795f53e", size = 2130, upload-time = "2026-12-28T18:30:13.727Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/31/1dc435581dd443b62a5033d6dea657b32d64e5f37ed7037dce88c6886e12/magnemo_mcp-0.7.2.2.tar.gz", hash = "sha256:7e808059dcc4525377e72f19defb83b23224034846dcd3129a142afd8a1853de", size = 2151, upload-time = "2026-12-30T16:30:12.625Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/2f/4396bd978411031f58c2c027c4cca2f88b07b8edc364ed4820fcc2fe8720/magnemo_mcp-0.7.2-py3-none-any.whl", hash = "sha256:58ab3e8f31d94faf5129e2a602d4ba201f9479af166effca32f374297639bd3f", size = 2063, upload-time = "2026-12-28T18:30:12.154Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/a4/e4358e175ead37294f990455d05ff0cf663ad8ded06e9ab3a34d6a50ddf4/magnemo_mcp-0.7.2.2-py3-none-any.whl", hash = "sha256:22c5e0431cf247eb3dc51bd9c45ecc9318b44b6451e21874601e9a8be0caa14c", size = 2087, upload-time = "2026-12-30T16:30:10.714Z" },
 ]
 
 [[package]]
 name = "magnemo-plugin"
-version = "0.7.2.1"
+version = "0.7.2.2"
 source = { virtual = "." }
 dependencies = [
     { name = "magnemo-mcp" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "magnemo-mcp", specifier = "==0.7.2" }]
+requires-dist = [{ name = "magnemo-mcp", specifier = "==0.7.2.2" }]

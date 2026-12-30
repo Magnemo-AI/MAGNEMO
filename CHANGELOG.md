@@ -1,5 +1,9 @@
 # Changelog
 
+## The plugin, 0.7.2.2 — LOCKED TO 0.7.2.2
+- The Claude Code plugin starts `magnemo-mcp` 0.7.2.2, from its own `uv.lock` (each package by version and hash). The
+  engine and the packages are 0.7.2.2, unchanged.
+
 ## 0.7.2.2 — THE WALL
 - **Fixed: an agent limited to some partitions was shown lines from the others.** This is about a door key made with
   `--partitions` and an agent started with `MAGNEMO_SCOPE`. At the start of a session it could read what the last handoff
