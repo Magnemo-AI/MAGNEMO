@@ -21,12 +21,13 @@ the prior hash); a deleted render is re-rendered from canon by `doctor`;
 `magnemo restore <path|id> [--to <version>]` brings a version back in one command.
 """
 from __future__ import annotations
-import os, sys, json, hashlib, subprocess, stat, contextlib
-from .safewrite import put
+import os, sys, json, hashlib, secrets, subprocess, stat, contextlib
+from .safewrite import PART, append, place_new, put
 from .vault import Vault, now_iso
 
 STATE_REL = "_index/guard.json"
 ARCHIVE_REL = "_index/archive"
+LOCKS_REL = "_index/chest/guard-locks.jsonl"              # Linux: what the guard locked on this computer; the folder never leaves it
 DENY_SHELL = ["Bash(rm -rf:*)", "Bash(rm -r:*)", "Bash(rm -fr:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
               "Bash(git clean:*)", "Bash(chmod:*)", "Bash(chown:*)", "Bash(chflags:*)", "Bash(git reset --hard:*)"]
 
@@ -56,9 +57,8 @@ def _render_root(v: Vault):
     return os.path.normpath(os.path.join(v.root, rr)) if rr else None
 
 
-def guarded_files(v: Vault) -> list:
-    """Files the guard flags: canonical note files, and rendered files that exist
-    for canonical notes (plus everything under a rendered receipts/ tree)."""
+def _vault_files(v: Vault) -> list:
+    """The files inside the vault the guard flags: canonical notes, the rules the person kept, the vault's declarations."""
     out = []
     for p in v.partitions:
         for _, d in v.store_dirs(p):
@@ -71,6 +71,13 @@ def guarded_files(v: Vault) -> list:
     cfgdir = os.path.join(v.root, "_config")
     if os.path.isdir(cfgdir):
         out += [os.path.join(cfgdir, f) for f in os.listdir(cfgdir) if f.endswith(".json")]   # the vault's own declarations
+    return out
+
+
+def guarded_files(v: Vault) -> list:
+    """Files the guard flags: canonical note files, and rendered files that exist
+    for canonical notes (plus everything under a rendered receipts/ tree)."""
+    out = _vault_files(v)
     rr = _render_root(v)
     if rr:
         from .governance import Governance
@@ -136,22 +143,192 @@ def _set_flags(path: str, flags: str) -> bool:
     return False
 
 
+# ---------------------------------------------------------------- Linux: whose lock it is
+# Where there are no flags the lock is the file's own write permission, and a person can take that away too. So the guard
+# writes down each file it locks, with the bytes it had, and the engine opens only those: never a file that was read-only
+# already, and never another file that a person put under the same name.
+def _names(root: str, path: str) -> tuple:
+    """A file's two names, from the vault: as it was asked for, and with every folder link on the way followed."""
+    here, top = os.path.abspath(path), os.path.abspath(root)
+    real = os.path.join(os.path.realpath(os.path.dirname(here)), os.path.basename(here))
+    return os.path.relpath(here, top), os.path.relpath(real, os.path.realpath(top))
+
+
+def _sha(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _list(root: str) -> str:
+    """The list's path. One that is a link is not the guard's: nothing is read or written through it."""
+    p = os.path.join(root, LOCKS_REL)
+    if os.path.islink(p):
+        raise GuardError(f"{p} is a link, and the guard's list is a file of its own. Take the link away first.")
+    return p
+
+
+def _line(root: str, path: str, sha: str) -> str:
+    return json.dumps({"file": _names(root, path), "sha256": sha})
+
+
+def _write_down(root: str, path: str) -> str:
+    sha, rec = _sha(path), _list(root)
+    with open(rec, "rb") as f:                            # no list: the guard came down meanwhile, and only _begin starts one
+        if f.seek(0, os.SEEK_END) and (f.seek(-1, os.SEEK_END), f.read(1))[1] != b"\n":
+            append(rec, "")                               # the last line was cut short: this one starts on its own
+    append(rec, _line(root, path, sha))
+    return sha
+
+
+def _written_down(root: str) -> set:
+    out = set()
+    with open(_list(root), "rb") as f:
+        for line in f.read().splitlines():
+            try:
+                e = json.loads(line)
+                out |= {(name, e["sha256"]) for name in e["file"]}
+            except (ValueError, KeyError, TypeError):     # a line cut short
+                continue
+    return out
+
+
+def _is_ours(root: str, path: str) -> bool:
+    known, sha = _written_down(root), _sha(path)
+    return any((name, sha) in known for name in _names(root, path))
+
+
+def _lock(root: str, path: str) -> bool:
+    """Lock one file, and write it down first. A file that is read-only already is not the guard's, and is left as it is."""
+    if sys.platform == "darwin":
+        return _flag(path, True)
+    if _is_flagged(path):
+        return True
+    try:
+        sha = _write_down(root, path)
+        if not _flag(path, True):
+            return False
+        if _sha(path) != sha:                             # another writer put new words there in between: those are locked now
+            _write_down(root, path)
+        return True
+    except (OSError, GuardError):
+        return False
+
+
+def _begin(v: Vault) -> None:
+    """The list, when there is none: empty, or, for a guard that went on here before 0.7.2.4 and wrote nothing down, with
+    its locks: the vault's own files, and a page that still has the bytes the ledger says MAGNEMO put there. A state file
+    that came with a backup or a copy is not locked, and that guard locked nothing here. Put in place whole, and never
+    over one that is there."""
+    path = _list(v.root)
+    if os.path.isfile(path):
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    lines, sp = [], _state_path(v.root)
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if active(v.root) and not state(v.root).get("list") and _is_flagged(sp) and not os.path.islink(sp):
+            lines = [_line(v.root, p, _sha(p)) for p in _vault_files(v) + _pages(v) if _is_flagged(p) and not os.path.islink(p)]
+    tmp = os.path.join(os.path.dirname(path), PART + secrets.token_hex(8))
+    put(tmp, "\n".join(lines) + "\n")
+    if not place_new(tmp, path):                          # another `guard` was a moment earlier: its list is the list
+        os.remove(tmp)
+
+
+def _pages(v: Vault) -> list:
+    from .governance import TrustLedger
+    rr, last = _render_root(v), {}
+    with contextlib.suppress(Exception):                  # a ledger that can't be read: no page is taken for ours
+        for e in TrustLedger(v).entries():
+            rel = {"memory.render": e.get("detail"), "memory.restore": e.get("subject")}.get(e.get("action_class"))
+            if rr and isinstance(rel, str) and rel:
+                last[os.path.normpath(os.path.join(rr, rel))] = e.get("new_sha256")
+    return [p for p, sha in last.items() if os.path.isfile(p) and _sha(p) == sha]
+
+
+def _going_up(v: Vault) -> None:
+    """Before the first lock: the list, and that a line can be written to it. One that is there goes on (the guard is on
+    already, or stopped half way)."""
+    try:
+        _begin(v)
+        _flag(_list(v.root), False)
+        append(_list(v.root), "")
+        _written_down(v.root)
+    except OSError as e:
+        raise GuardError(f"the guard could not write its list ({os.path.join(v.root, LOCKS_REL)}: {e.strerror or e}), so nothing was locked.") from None
+    if not os.path.islink(_state_path(v.root)):
+        _flag(_state_path(v.root), False)                 # the guard's own file, about to be written new
+
+
+def _opens(root: str, path: str):
+    """The file's mode when it is read-only by the guard's hand; None when it is open, or stays shut. Whatever can't be
+    read on the way there (the state, the list) leaves it shut, before anything changes."""
+    if sys.platform == "darwin" or os.path.islink(path) or not os.path.isfile(path) or not _is_flagged(path):
+        return None
+    try:
+        if not active(root):
+            return None
+        if not os.path.isfile(_list(root)):
+            _begin(Vault(root))
+        return stat.S_IMODE(os.stat(path).st_mode) if _is_ours(root, path) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _came_down(root: str) -> bool:
+    try:
+        return not active(root)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _shut_again(root: str, path: str, mode: int, wrote: bool) -> None:
+    """The lock goes back as it was, over the words that are there now, unless the guard came down meanwhile. The list
+    has them before the lock, and again after it, for another writer's words that came in between: last of all a look,
+    so no file is left shut with words that nobody wrote down."""
+    try:
+        if not _is_ours(root, path):                      # it is there already when nothing was written (a full disk)
+            if not wrote and _is_flagged(path):           # the write was refused: a person's own file, locked there meanwhile
+                return
+            _write_down(root, path)
+        os.chmod(path, mode)
+        try:
+            if not _is_ours(root, path):
+                _write_down(root, path)
+        except (OSError, GuardError):                     # it can't be written down: it stays open till the next relock
+            _flag(path, False)
+        if _came_down(root):
+            _flag(path, False)
+    except (OSError, GuardError):
+        pass
+
+
 @contextlib.contextmanager
 def writable(root: str, path: str):
     """The engine's own door through the wall: unlock ONE file for one write, and put
-    back exactly the flags it had (immutable, append-only, or none)."""
+    back exactly the lock it had (immutable, append-only, read-only on Linux, or none)."""
     had = _flags(path) if os.path.exists(path) else 0
     immutable = bool(had & stat.UF_IMMUTABLE); appendonly = bool(had & getattr(stat, "UF_APPEND", 0))
+    mode = _opens(root, path)
+    was_open = sys.platform != "darwin" and os.path.isfile(path) and not _is_flagged(path)
     if immutable or appendonly:
         _set_flags(path, "nouchg,nouappnd")
+    elif mode is not None:
+        _flag(path, False)
+    wrote = False
     try:
         yield
+        wrote = True
     finally:
         if os.path.exists(path):
             if immutable:
                 _set_flags(path, "uchg")
             elif appendonly:
                 _set_flags(path, "uappnd")
+            elif mode is not None:
+                _shut_again(root, path, mode, wrote)
+            elif was_open and wrote and _is_flagged(path):          # another writer put its lock back over the words written here
+                with contextlib.suppress(OSError, ValueError, AttributeError, GuardError):
+                    if active(root) and not os.path.islink(path) and not _is_ours(root, path):
+                        _write_down(root, path)
 
 
 def archive_prior(root: str, relpath: str, data: bytes) -> str:
@@ -298,7 +475,9 @@ def on(v: Vault, by: str) -> dict:
     root = v.root
     _settings_read(root)
     files = guarded_files(v)
-    flagged = sum(1 for p in files if _flag(p, True))
+    if sys.platform != "darwin":
+        _going_up(v)
+    flagged = sum(1 for p in files if _lock(root, p))
     # the archive is immutable by nature; the ledgers are append-only by law
     for dp, dn, fn in os.walk(os.path.join(root, ARCHIVE_REL)):
         for f in fn:
@@ -313,6 +492,8 @@ def on(v: Vault, by: str) -> dict:
         settings, rules = write_deny_rules(repo, v)
     st = {"active": True, "since": now_iso(), "by": by, "mode": "chflags uchg (+uappnd on ledgers)" if sys.platform == "darwin" else "chmod a-w (advisory for the owner on Linux)",
           "files": flagged, "ledgers_append_only": appended, "work_dir": work, "settings": settings, "deny_rules": len(rules)}
+    if sys.platform != "darwin":
+        st["list"] = True                                 # what is locked is written down: with no list, nothing is taken for ours
     os.makedirs(os.path.dirname(_state_path(root)), exist_ok=True)
     with writable(root, _state_path(root)):
         put(_state_path(root), json.dumps(st, indent=2), "utf-8")
@@ -344,6 +525,12 @@ def off(v: Vault, by: str, reason: str = "") -> dict:
     new = {"active": False, "since": now_iso(), "by": by, "prior": st}
     _flag(_state_path(root), False)
     put(_state_path(root), json.dumps(new, indent=2), "utf-8")
+    if sys.platform != "darwin":
+        for p in guarded_files(v):                        # a write that was open meanwhile may have locked its file again
+            if _is_flagged(p):
+                _flag(p, False)
+        with contextlib.suppress(OSError, GuardError):    # nothing is locked: the list goes, and the next `guard` starts one
+            os.remove(_list(root))
     TrustLedger(v).record("guard.off", "lowered", by, os.path.basename(root),
                           (reason or "guard lowered") + f" · {len(files)} files writable again · {removed} deny rules removed")
     return new
@@ -353,7 +540,9 @@ def relock_new(v: Vault) -> int:
     """After engine writes created new canon/renders/archives/ledgers, flag them (when active)."""
     if not active(v.root):
         return 0
-    n = sum(1 for p in guarded_files(v) if not _is_flagged(p) and _flag(p, True))
+    if sys.platform != "darwin":
+        _begin(v)                                         # what is locked already, before anything new is
+    n = sum(1 for p in guarded_files(v) if not _is_flagged(p) and _lock(v.root, p))
     for dp, dn, fn in os.walk(os.path.join(v.root, ARCHIVE_REL)):
         for f in fn:
             p = os.path.join(dp, f)
@@ -362,6 +551,11 @@ def relock_new(v: Vault) -> int:
     for p in ledger_files(v):
         if not (_flags(p) & getattr(stat, "UF_APPEND", 0)):
             _flag_append(p, True)
+    if n and sys.platform != "darwin" and _came_down(v.root):          # the guard came down meanwhile: nothing stays locked
+        for p in guarded_files(v):
+            _flag(p, False)
+        with contextlib.suppress(OSError, GuardError):
+            os.remove(_list(v.root))
     return n
 
 

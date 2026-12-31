@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.2.4
+**0.7.2.4: the guard on Linux.** With the guard on, a note that replaces another is kept on your yes, and turning the guard on again is safe.
+
 ## 0.7.2.3
 **0.7.2.3: a backup that keeps to its own folder.** Recommended for everyone who backs up to a folder. Update every computer that shares the folder.
 

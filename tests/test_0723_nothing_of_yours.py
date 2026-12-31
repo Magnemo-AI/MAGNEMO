@@ -30,6 +30,9 @@ TABLE = {
     ("chest.py", "_git_push", "runs push"): (2, "never forced: a branch that moved is refused by git, and one that is not this vault's is refused by _reconcile"),
     ("chest.py", "_reconcile", "runs update-ref"): (1, "HEAD of the chest's own bookkeeping repository in _index/chest/"),
     ("cli.py", "cmd_unmount", "os.remove"): (1, "an MCP config mount made, with nothing else in it"),
+    ("guard.py", "relock_new", "os.remove"): (1, "the same list, when the guard came down meanwhile"),
+    ("guard.py", "off", "os.remove"): (1, "_index/chest/guard-locks.jsonl, the guard's own list (never through a link), when nothing is locked any more"),
+    ("guard.py", "_begin", "os.remove"): (1, "the part file this call made a moment ago, by its random name, when another guard's list was there first"),
     ("firstline.py", "remove", "os.remove"): (1, "a file that holds the block and not one byte more: write() marks one that was there before, empty"),
     ("run.py", "unschedule", "os.remove"): (1, "~/Library/LaunchAgents/com.magnemo.run.<task>.plist: any other label is refused"),
     ("run.py", "unschedule", "runs bootout"): (1, "the same label"),
@@ -83,7 +86,7 @@ TABLE = {
         ("cabinet.py", "rewind", 1), ("cabinet.py", "write_index", 1), ("chest.py", "_reconcile", 1), ("chest.py", "_save_manifest", 1),
         ("chest.py", "_save_state", 1), ("chest.py", "save", 1), ("cli.py", "_mounts", 2), ("config.py", "add_company_gates", 1),
         ("config.py", "ensure_config", 1), ("config.py", "set_key", 1), ("door.py", "_save_keys", 1), ("door.py", "write_default_config", 1),
-        ("guard.py", "archive_prior", 1), ("guard.py", "off", 1), ("guard.py", "on", 1), ("indexfile.py", "IndexFile._open", 1),
+        ("guard.py", "_begin", 1), ("guard.py", "archive_prior", 1), ("guard.py", "off", 1), ("guard.py", "on", 1), ("indexfile.py", "IndexFile._open", 1),
         ("reconcile.py", "_fold", 1), ("room.py", "ensure_partition", 1), ("seats.py", "set_seat", 1), ("vault.py", "Vault.init", 1),
         ("vault.py", "Vault.stage", 1))},
     ("door.py", "open_door", "os.open trunc"): (1, V),
@@ -737,10 +740,10 @@ class TheSecondLook(Base):
                 write(p + ".new", "one\nmerged\n")
                 os.replace(p + ".new", p)
                 f.close()
-            t = threading.Timer(0.23, ends)
-            t.start()
+            t = threading.Timer(0.03, ends)
             with self.assertRaises(OSError):
                 safewrite.rewrite_ledger(p, lambda here: here + ["x"])
+            t.start()                                                     # after the refusal, however slow the machine is
             safewrite.append(p, "two")
             t.join()
         finally:
