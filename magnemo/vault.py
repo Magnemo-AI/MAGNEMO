@@ -141,6 +141,9 @@ class Note:
 
 
 # ---------------------------------------------------------------- the vault
+_THE_PERSONS = ("title", "tags", "author", "source", "written", "impact")      # what a keep leaves as it was in the draft
+
+
 class Vault:
     """Filesystem operations on a Magnemo vault. All paths validated; no
     traversal outside the vault root, ever."""
@@ -414,7 +417,7 @@ class Vault:
             same = n.to_markdown().encode("utf-8") == was.replace(b"\r\n", b"\n")
         except ValueError:
             n, same = None, False
-        if same and (now is None or (n.body.strip() in now.body and n.title == now.title)):
+        if same and (now is None or (n.body.strip() in now.body and all(getattr(n, x) == getattr(now, x) for x in _THE_PERSONS))):
             return
         from . import guard
         guard.archive_prior(self.root, os.path.relpath(path, self.root).replace(os.sep, "/"), was)

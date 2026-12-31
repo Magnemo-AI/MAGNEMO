@@ -931,24 +931,59 @@ def _put_back(vault: Vault, rid: str, rel: str) -> None:
     dst = os.path.join(vault.root, rel)
     with open(src, "rb") as f:
         data = f.read()
-    _keep_undone(vault, rid, dst)
+    _keep_undone(vault, rid, dst, data)
     with guard.writable(vault.root, dst):
         put(dst, data)
 
 
-def _keep_undone(vault: Vault, rid: str, path: str) -> None:
-    """0.7.2.3: what an undo is about to replace, kept beside the rewind's own bytes (a hand may have changed it since)."""
+def _archive_once(vault: Vault, path: str, was: bytes) -> None:
+    """These bytes of a file into _index/archive/, unless they are there already."""
+    from . import guard
+    rel = os.path.relpath(path, vault.root).replace(os.sep, "/")
+    d = os.path.join(vault.root, guard.ARCHIVE_REL, rel)
+    for name in os.listdir(d) if os.path.isdir(d) else []:
+        if name.endswith("-" + hashlib.sha256(was).hexdigest()[:12]):      # a finished copy, by its own name: never a half-made one
+            try:
+                with open(os.path.join(d, name), "rb") as f:
+                    if f.read() == was:
+                        return
+            except OSError:                           # one that can't be read is no copy to count on
+                pass
+    guard.archive_prior(vault.root, rel, was)
+
+
+def _keep_undone(vault: Vault, rid: str, path: str, data: bytes | None = None) -> None:
+    """0.7.2.3: what an undo is about to replace, kept beside the rewind's own bytes (a hand may have changed it since). 0.7.2.5:
+    an undo that is asked for again leaves that copy as it is. `data`: what is about to be written there."""
     if os.path.isfile(path):
-        dst = os.path.join(vault.root, REWIND_ARCHIVE, rid, "before-undo", os.path.relpath(path, vault.root))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(path, "rb") as f:
-            put(dst, f.read())
+            was = f.read()
+        dst = os.path.join(vault.root, REWIND_ARCHIVE, rid, "before-undo", os.path.relpath(path, vault.root))
+        if os.path.exists(dst):
+            with open(dst, "rb") as f:
+                if was not in (f.read(), data):
+                    _archive_once(vault, path, was)
+            return
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        put(dst, was)
 
 
 def _set(vault: Vault, n: Note, status: str, line: str) -> None:
     n.status = status
     n.body = n.body.rstrip() + "\n\n" + line
     vault._place_canonical(n)
+
+
+def _keep_draft(vault: Vault, n: Note) -> None:
+    """0.7.2.5: a rewind that was cut off left this draft, and a person may have written in it since: its bytes are kept in
+    _index/archive/ when they are not the ones the rewind is about to write there."""
+    p = os.path.join(vault.root, "_staging", n.id + ".md")
+    if os.path.isfile(p):
+        with open(p, "rb") as f:
+            was = f.read()
+        n.status = "staged"
+        if was != n.to_markdown().encode("utf-8"):
+            _archive_once(vault, p, was)
 
 
 def _unlink(vault: Vault, path: str) -> None:
@@ -1033,6 +1068,7 @@ def rewind(vault: Vault, name: str, by: str, ran_by: str = "terminal", answered_
             kept_bytes[nid] = _copy_bytes(vault, rid, nid)
             n.extra.pop("folded_into")
             n.extra["by_hand"] = "a rewind brought it back"
+            _keep_draft(vault, n)
             vault.stage(n)                                # written in staging first, then the archive's copy goes
             _unlink(vault, p)
             unfolded.append(nid)
