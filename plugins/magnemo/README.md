@@ -1,7 +1,7 @@
 # MAGNEMO for Claude Code
 
 Persistent Memory for AI Agents, in plain local files you own. This plugin mounts the MAGNEMO server for the project
-you open Claude Code in: `magnemo-mcp` 0.7.2.2 from PyPI, started by `server.py` with `uv run --frozen` from the plugin's
+you open Claude Code in: `magnemo-mcp` 0.7.2.4 from PyPI, started by `server.py` with `uv run --frozen` from the plugin's
 `uv.lock`, which pins each package by version and hash. The vault is a folder of markdown, `vault/` in that project; the
 server makes it on first start. At the start of each session the plugin gives the agent one line, the same line
 `magnemo mount` writes into CLAUDE.md: call `bootpack`, `retrieve` before answering, and `stage` each step as it is

@@ -1,5 +1,9 @@
 # Changelog
 
+## The plugin, 0.7.2.4 — LOCKED TO 0.7.2.4
+- The Claude Code plugin starts `magnemo-mcp` 0.7.2.4, from its own `uv.lock` (each package by version and hash). The
+  engine and the packages are 0.7.2.4, unchanged.
+
 ## 0.7.2.4
 **0.7.2.4: the guard on Linux.** With the guard on, a note that replaces another is kept on your yes, and turning the guard on again is safe.
 
