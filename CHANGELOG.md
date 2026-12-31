@@ -1,5 +1,9 @@
 # Changelog
 
+## The plugin, 0.7.2.5 — LOCKED TO 0.7.2.5
+- The Claude Code plugin starts `magnemo-mcp` 0.7.2.5, from its own `uv.lock` (each package by version and hash). The
+  engine and the packages are 0.7.2.5, unchanged.
+
 ## 0.7.2.5
 **0.7.2.5: a rewind keeps what you wrote.** Run a rewind or its undo again after a crash or an interruption, and every word you added to a note's text is kept, in your notes or in the archive.
 
